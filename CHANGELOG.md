@@ -9,5 +9,6 @@ First public release.
 - First-run setup wizard plus CLI `setup`, so an agent or a headless deployment can configure the account without the UI.
 - `scripts/mail.mjs` CLI for list / read / send / download / mark / delete with `--json` output.
 - Bilingual panel and CLI (Chinese / English), following the Host locale and `LANG`.
+- Header star shortcut with an in-app prompt that opens the GitHub project page.
 - Host-session check on `/dsh-exchange-mail/api/*`, HTTPS-only EWS endpoints, and a 0600 account file with `EXCHANGE_MAIL_*` environment overrides.
 - Agent hand-off through `DSH_EXCHANGE_MAIL_CLI` and a dynamic system-prompt note.

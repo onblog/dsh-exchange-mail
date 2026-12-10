@@ -21,6 +21,11 @@
       'topbar.refresh': 'Refresh inbox',
       'topbar.settings': 'Account settings',
       'topbar.compose': 'Compose',
+      'star.button': 'Star the project',
+      'star.title': 'Enjoying dsh-exchange-mail?',
+      'star.body': 'If it saved you a little time, a Star on GitHub is the simplest way to support the project.',
+      'star.confirm': 'Open GitHub',
+      'star.cancel': 'Not now',
 
       'folders.label': 'Mailbox',
       'folders.inbox': 'Inbox',
@@ -187,6 +192,11 @@
       'topbar.refresh': '刷新收件箱',
       'topbar.settings': '账号设置',
       'topbar.compose': '写邮件',
+      'star.button': '给项目点个 Star',
+      'star.title': '喜欢 dsh-exchange-mail 吗？',
+      'star.body': '如果它帮你省了点时间，去 GitHub 点个 Star 吧——这是对开源维护最直接的支持。',
+      'star.confirm': '去点 Star',
+      'star.cancel': '暂时不用',
 
       'folders.label': '邮箱',
       'folders.inbox': '收件箱',

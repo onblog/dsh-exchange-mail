@@ -18,6 +18,7 @@
 
   const PREFIX = '/dsh-exchange-mail';
   const API = new URL(`${PREFIX}/api/`, location.origin);
+  const GITHUB_URL = 'https://github.com/onblog/dsh-exchange-mail';
   const params = new URLSearchParams(location.search);
   const demo = params.get('demo') === '1';
   const PAGE_SIZE = 30;
@@ -161,7 +162,7 @@
   // browser chrome inside a panel, and native dialogs cannot be styled.
   let activeDialog = null;
 
-  function openDialog({ title, body = '', confirm = t('dialog.confirm'), cancel = t('dialog.cancel'), danger = false, input = null, placeholder = '', validate = null }) {
+  function openDialog({ title, body = '', confirm = t('dialog.confirm'), cancel = t('dialog.cancel'), danger = false, input = null, placeholder = '', validate = null, openUrl = '' }) {
     return new Promise((resolve) => {
       if (activeDialog) activeDialog.close(null);
       const root = $('#dialog');
@@ -212,6 +213,17 @@
             inputNode.focus();
             return;
           }
+        }
+        if (openUrl) {
+          // A synthetic anchor click inside the user's click/Enter handler is
+          // less likely to be blocked by the popup blocker than window.open().
+          const link = document.createElement('a');
+          link.href = openUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          document.body.append(link);
+          link.click();
+          link.remove();
         }
         close(value);
       };
@@ -825,6 +837,16 @@
       .map((value) => value.trim())
       .filter((value) => value && value.includes('@'));
   }
+
+  $('#star-project').addEventListener('click', () => {
+    openDialog({
+      title: t('star.title'),
+      body: t('star.body'),
+      confirm: t('star.confirm'),
+      cancel: t('star.cancel'),
+      openUrl: GITHUB_URL,
+    });
+  });
 
   $('#compose-open').addEventListener('click', () => openComposer({}));
 
