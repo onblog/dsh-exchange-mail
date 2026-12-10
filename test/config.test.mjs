@@ -61,8 +61,11 @@ test('saveAccount writes 0600 config and masks the password in public data', asy
   assert.equal(saved.source, 'file');
 
   const file = join(home, 'config.json');
-  const mode = (await stat(file)).mode & 0o777;
-  assert.equal(mode, 0o600);
+  // Windows does not model POSIX permission bits; the mode option is a no-op there.
+  if (process.platform !== 'win32') {
+    const mode = (await stat(file)).mode & 0o777;
+    assert.equal(mode, 0o600);
+  }
   const raw = await readFile(file, 'utf8');
   assert.match(raw, /alice@example.com/);
   assert.match(raw, /"configVersion": 1/);
