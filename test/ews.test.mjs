@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Martin
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ExchangeClient, MailError } from '../lib/ews.js';
+import { parseXml } from '../lib/xml.js';
+
+function clientWith(responses) {
+  const calls = [];
+  const client = new ExchangeClient({ endpoint: 'https://example/EWS/Exchange.asmx', username: 'u', password: 'p', domain: 'D' });
+  client.call = async (action, bodyXml) => {
+    calls.push({ action, bodyXml });
+    const xml = typeof responses[action] === 'function' ? responses[action](bodyXml) : responses[action];
+    if (!xml) throw new Error(`未提供 ${action} 的响应`);
+    return parseXml(xml);
+  };
+  client.calls = calls;
+  return client;
+}
+
+const FIND_ITEM_OK = `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>
+<m:FindItemResponse xmlns:m="m"><m:ResponseMessages><m:FindItemResponseMessage ResponseClass="Success">
+  <m:RootFolder TotalItemsInView="128"><t:Items xmlns:t="t">
+    <t:Message>
+      <t:ItemId Id="ID-1" ChangeKey="CK-1"/>
+      <t:Subject>上线通知</t:Subject>
+      <t:Preview>今晚 20:00 发布</t:Preview>
+      <t:DateTimeReceived>2026-12-09T07:01:25Z</t:DateTimeReceived>
+      <t:IsRead>false</t:IsRead>
+      <t:HasAttachments>true</t:HasAttachments>
+      <t:From><t:Mailbox><t:Name>张伟</t:Name><t:EmailAddress>zhang.wei@example.com</t:EmailAddress></t:Mailbox></t:From>
+    </t:Message>
+    <t:Message>
+      <t:ItemId Id="ID-2"/>
+      <t:Subject>值班安排</t:Subject>
+      <t:DateTimeReceived>2026-12-08T02:00:00Z</t:DateTimeReceived>
+      <t:IsRead>true</t:IsRead>
+      <t:HasAttachments>false</t:HasAttachments>
+    </t:Message>
+  </t:Items></m:RootFolder>
+</m:FindItemResponseMessage></m:ResponseMessages></m:FindItemResponse>
+</soap:Body></soap:Envelope>`;
+
+test('FindItem：解析摘要、总数与发件人', async () => {
+  const client = clientWith({ FindItem: FIND_ITEM_OK });
+  const result = await client.listMessages({ folder: 'inbox', limit: 30 });
+  assert.equal(result.total, 128);
+  assert.equal(result.items.length, 2);
+  assert.deepEqual(result.items[0], {
+    id: 'ID-1',
+    subject: '上线通知',
+    preview: '今晚 20:00 发布',
+    receivedAt: '2026-12-09T07:01:25Z',
+    isRead: false,
+    hasAttachments: true,
+    from: { name: '张伟', email: 'zhang.wei@example.com' },
+  });
+  assert.equal(result.items[1].from, null);
+  assert.match(client.calls[0].bodyXml, /DistinguishedFolderId Id="inbox"/);
+  assert.match(client.calls[0].bodyXml, /MaxEntriesReturned="30"/);
+});
+
+test('FindItem：搜索词被转义，避免注入 SOAP', async () => {
+  const client = clientWith({ FindItem: FIND_ITEM_OK });
+  await client.listMessages({ query: '<x>"&' });
+  const xml = client.calls[0].bodyXml;
+  assert.ok(xml.includes('&lt;x&gt;&quot;&amp;'));
+  assert.ok(!xml.includes('<t:Constant Value="<x>'));
+});
+
+test('FindItem：未读与附件筛选走服务端 Restriction', async () => {
+  const client = clientWith({ FindItem: FIND_ITEM_OK });
+  await client.listMessages({ filter: 'unread' });
+  assert.match(client.calls[0].bodyXml, /<t:IsEqualTo><t:FieldURI FieldURI="message:IsRead"\/><t:FieldURIOrConstant><t:Constant Value="false"\/>/);
+  await client.listMessages({ filter: 'attach', query: '发布' });
+  assert.match(client.calls[1].bodyXml, /<t:And>/);
+  assert.match(client.calls[1].bodyXml, /FieldURI="item:HasAttachments"\/><t:FieldURIOrConstant><t:Constant Value="true"\/>/);
+});
+
+test('FindItem：分页参数写入 IndexedPageItemView', async () => {
+  const client = clientWith({ FindItem: FIND_ITEM_OK });
+  await client.listMessages({ offset: 60, limit: 30 });
+  assert.match(client.calls[0].bodyXml, /MaxEntriesReturned="30" Offset="60"/);
+});
+
+test('FindItem：ResponseClass 非 Success 时抛出可读错误', async () => {
+  const client = clientWith({
+    FindItem: `<s:Envelope xmlns:s="s"><s:Body><m:FindItemResponse xmlns:m="m"><m:ResponseMessages>
+      <m:FindItemResponseMessage ResponseClass="Error"><m:MessageText>邮箱不可用</m:MessageText></m:FindItemResponseMessage>
+      </m:ResponseMessages></m:FindItemResponse></s:Body></s:Envelope>`,
+  });
+  await assert.rejects(() => client.listMessages({}), (error) => error instanceof MailError && /邮箱不可用/.test(error.message));
+});
+
+test('GetItem：解析 HTML 正文、收件人与附件', async () => {
+  const client = clientWith({
+    GetItem: `<s:Envelope xmlns:s="s"><s:Body><m:GetItemResponse xmlns:m="m"><m:ResponseMessages>
+      <m:GetItemResponseMessage ResponseClass="Success"><m:Items><t:Message xmlns:t="t">
+        <t:ItemId Id="ID-1"/><t:Subject>上线通知</t:Subject>
+        <t:DateTimeReceived>2026-12-09T07:01:25Z</t:DateTimeReceived>
+        <t:IsRead>false</t:IsRead><t:HasAttachments>true</t:HasAttachments>
+        <t:From><t:Mailbox><t:Name>张伟</t:Name><t:EmailAddress>zhang.wei@example.com</t:EmailAddress></t:Mailbox></t:From>
+        <t:ToRecipients><t:Mailbox><t:EmailAddress>me@example.com</t:EmailAddress></t:Mailbox></t:ToRecipients>
+        <t:Body BodyType="HTML"><![CDATA[<p>各位好</p><p>今晚发布</p>]]></t:Body>
+        <t:Attachments><t:FileAttachment>
+          <t:AttachmentId Id="ATT-1"/><t:Name>发布单.md</t:Name><t:Size>12288</t:Size><t:ContentType>text/markdown</t:ContentType>
+        </t:FileAttachment></t:Attachments>
+      </t:Message></m:Items></m:GetItemResponseMessage>
+    </m:ResponseMessages></m:GetItemResponse></m:Body></s:Envelope>`,
+  });
+  const message = await client.getMessage('ID-1');
+  assert.equal(message.bodyType, 'HTML');
+  assert.equal(message.body, '<p>各位好</p><p>今晚发布</p>');
+  assert.equal(message.to[0].email, 'me@example.com');
+  assert.deepEqual(message.attachments.map((item) => item.name), ['发布单.md']);
+  assert.match(client.calls[0].bodyXml, /BodyType>HTML</);
+  // Exchange omits attachments unless item:Attachments is requested explicitly.
+  assert.match(client.calls[0].bodyXml, /FieldURI FieldURI="item:Attachments"/);
+});
+
+test('GetFolder：返回未读与总数，用于角标', async () => {
+  const client = clientWith({
+    GetFolder: `<s:Envelope xmlns:s="s"><s:Body><m:GetFolderResponse xmlns:m="m"><m:ResponseMessages>
+      <m:GetFolderResponseMessage ResponseClass="Success"><m:Folders><t:Folder xmlns:t="t">
+        <t:DisplayName>收件箱</t:DisplayName><t:UnreadCount>2</t:UnreadCount><t:TotalCount>128</t:TotalCount>
+      </t:Folder></m:Folders></m:GetFolderResponseMessage>
+    </m:ResponseMessages></m:GetFolderResponse></m:Body></s:Envelope>`,
+  });
+  const folder = await client.verify();
+  assert.deepEqual(folder, { displayName: '收件箱', unreadCount: 2, totalCount: 128 });
+});
+
+test('CreateItem：收件人、主题、正文都按 SOAP 转义', async () => {
+  const client = clientWith({
+    CreateItem: `<s:Envelope xmlns:s="s"><s:Body><m:CreateItemResponse xmlns:m="m"><m:ResponseMessages>
+      <m:CreateItemResponseMessage ResponseClass="Success"><m:Items><t:Message xmlns:t="t"><t:ItemId Id="NEW"/></t:Message></m:Items>
+      </m:CreateItemResponseMessage></m:ResponseMessages></m:CreateItemResponse></s:Body></s:Envelope>`,
+  });
+  await client.sendMessage({ to: ['a@example.com'], cc: ['b@example.com'], subject: 'A&B <test>', text: '1 < 2' });
+  const xml = client.calls[0].bodyXml;
+  assert.match(xml, /MessageDisposition="SendAndSaveCopy"/);
+  assert.match(xml, /<t:EmailAddress>a@example.com<\/t:EmailAddress>/);
+  assert.match(xml, /A&amp;B &lt;test&gt;/);
+  assert.match(xml, /1 &lt; 2/);
+});
+
+test('CreateItem：没有收件人直接拒绝，不发请求', async () => {
+  const client = clientWith({});
+  await assert.rejects(() => client.sendMessage({ to: [], subject: 'x', text: 'y' }), /缺少收件人/);
+  assert.equal(client.calls.length, 0);
+});
+
+test('DeleteItem：普通删除移到「已删除」，--hard 才是彻底删除', async () => {
+  const ok = `<s:Envelope xmlns:s="s"><s:Body><m:DeleteItemResponse xmlns:m="m"><m:ResponseMessages>
+    <m:DeleteItemResponseMessage ResponseClass="Success"/></m:ResponseMessages></m:DeleteItemResponse></s:Body></s:Envelope>`;
+  const client = clientWith({ DeleteItem: ok });
+  await client.deleteMessage('ID-1');
+  assert.match(client.calls[0].bodyXml, /DeleteType="MoveToDeletedItems"/);
+  await client.deleteMessage('ID-1', { hard: true });
+  assert.match(client.calls[1].bodyXml, /DeleteType="HardDelete"/);
+});
+
+test('内嵌图片：cid 被替换成 data URL，且有体积上限', async () => {
+  const client = clientWith({});
+  const attachments = [
+    { id: 'A1', name: 'logo.png', contentType: 'image/png', size: 100, contentId: 'logo@01D', isInline: true },
+    { id: 'A2', name: 'big.png', contentType: 'image/png', size: 5_000_000, contentId: 'big@01D', isInline: true },
+  ];
+  client.getAttachment = async (_item, id) =>
+    id === 'A1'
+      ? { name: 'logo.png', contentType: 'image/png', content: Buffer.from('PNGDATA') }
+      : { name: 'big.png', contentType: 'image/png', content: Buffer.alloc(3 * 1024 * 1024, 1) };
+  const message = { id: 'M1', body: '<p><img src="cid:logo@01D"><img src="cid:big@01D"></p>' };
+  const body = await client.embedInlineImages(message, attachments);
+  assert.match(body, /src="data:image\/png;base64,[A-Za-z0-9+/=]+"/);
+  assert.ok(body.includes('cid:big@01D'), '超过 2MB 的图片保持原样，不撑爆响应');
+});
+
+test('UpdateItem：未读转已读', async () => {
+  const client = clientWith({
+    UpdateItem: `<s:Envelope xmlns:s="s"><s:Body><m:UpdateItemResponse xmlns:m="m"><m:ResponseMessages>
+      <m:UpdateItemResponseMessage ResponseClass="Success"><m:Items><t:Message xmlns:t="t"><t:ItemId Id="ID-1"/></t:Message></m:Items>
+      </m:UpdateItemResponseMessage></m:ResponseMessages></m:UpdateItemResponse></s:Body></s:Envelope>`,
+  });
+  assert.equal(await client.markRead('ID-1', true), true);
+  assert.match(client.calls[0].bodyXml, /<t:IsRead>true<\/t:IsRead>/);
+});
+
+
+test('分页参数做整数与上下界收敛，避免生成非法 SOAP 属性', async () => {
+  const client = clientWith({ FindItem: FIND_ITEM_OK });
+  const result = await client.listMessages({ offset: Number.NaN, limit: Number.NaN });
+  assert.equal(result.offset, 0);
+  assert.equal(result.limit, 30);
+  assert.match(client.calls[0].bodyXml, /MaxEntriesReturned="30" Offset="0"/);
+  await client.listMessages({ offset: -5, limit: 999 });
+  assert.match(client.calls[1].bodyXml, /MaxEntriesReturned="100" Offset="0"/);
+});

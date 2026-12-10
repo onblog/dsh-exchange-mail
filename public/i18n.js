@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Martin
+//
+// Panel dictionary. UI text is keyed here so the panel and the Host locale stay
+// in sync; `mail.js` never hard-codes a user-visible string.
+
+(function (global) {
+  const dictionaries = {
+    en: {
+      'app.title': 'Mail',
+      'app.brand': 'Mail',
+      'app.connecting': 'Connecting to Exchange…',
+      'app.connected': 'Exchange · {email}',
+      'app.connectionFailed': 'Connection failed · {email}',
+      'app.notConfigured': 'No Exchange account configured',
+      'app.syncing': 'Syncing Exchange inbox',
+      'app.waiting': 'Waiting for account environment variables',
+
+      'topbar.search': 'Search sender, subject or body',
+      'topbar.searchLabel': 'Search mail',
+      'topbar.refresh': 'Refresh inbox',
+      'topbar.settings': 'Account settings',
+      'topbar.compose': 'Compose',
+
+      'folders.label': 'Mailbox',
+      'folders.inbox': 'Inbox',
+      'folders.sent': 'Sent',
+      'folders.drafts': 'Drafts',
+      'folders.deleted': 'Deleted',
+      'folders.connected': 'Connected',
+      'folders.disconnected': 'Disconnected',
+      'folders.account': 'Account',
+      'folders.protocol': 'Protocol',
+      'folders.sync': 'Sync',
+      'folders.notConfigured': 'Not configured',
+
+      'list.all': 'All',
+      'list.unread': 'Unread',
+      'list.attach': 'Attachments',
+      'list.newest': 'Newest',
+      'list.loading': 'Syncing Exchange inbox',
+      'list.loadingMore': 'Loading older mail…',
+      'list.summaryMore': '{total} messages · {loaded} loaded, scroll for more',
+      'list.summaryDone': '{total} messages · all loaded',
+      'list.emptySearchTitle': 'No matching messages',
+      'list.emptySearchHint': 'Try another keyword',
+      'list.emptyTitle': 'No mail here yet',
+      'list.emptyHint': 'New mail will appear here',
+      'list.unknownSender': 'Unknown sender',
+      'list.noSubject': '(No subject)',
+      'list.unreadTitle': '{count} unread',
+
+      'reader.selectTitle': 'Select a message to read',
+      'reader.selectHint': 'Inline images load automatically; attachments download on demand.',
+      'reader.loading': 'Loading message…',
+      'reader.reply': 'Reply',
+      'reader.forward': 'Forward',
+      'reader.delete': 'Delete',
+      'reader.toMe': '{time} · to me',
+      'reader.footer': 'Body via EWS · attachments on demand',
+      'reader.connected': 'Exchange connected',
+      'reader.attachmentOne': '1 attachment · click to download',
+      'reader.attachments': '{count} attachments · click to download',
+      'reader.download': 'Download',
+      'reader.downloading': 'Downloading {percent}%',
+      'reader.saved': 'Saved {size}',
+      'reader.retry': 'Failed, click to retry',
+      'reader.downloaded': 'Downloaded {name}',
+      'reader.downloadFailed': 'Attachment download failed: {message}',
+      'reader.imageUnavailable': 'Image unavailable',
+      'reader.noBody': '(No body)',
+      'reader.deleting': 'Deleting…',
+      'reader.moving': 'Moving…',
+      'reader.replyPrefix': 'Re: {subject}',
+      'reader.forwardPrefix': 'Fwd: {subject}',
+      'reader.quoteSeparator': '\n\n—— Original message ——\n',
+      'reader.quoteFrom': 'From: {name} <{email}>\n',
+      'reader.quoteTime': 'Time: {time}\n',
+
+      'compose.title': 'New message',
+      'compose.to': 'To',
+      'compose.toHint': 'Separate multiple addresses with commas',
+      'compose.cc': 'Cc',
+      'compose.optional': 'Optional',
+      'compose.subject': 'Subject',
+      'compose.subjectPlaceholder': 'Subject',
+      'compose.body': 'Body',
+      'compose.bodyHint': 'Plain text or HTML',
+      'compose.formatLabel': 'Body format',
+      'compose.text': 'Plain text',
+      'compose.html': 'HTML',
+      'compose.bold': 'Bold',
+      'compose.italic': 'Italic',
+      'compose.underline': 'Underline',
+      'compose.list': '• List',
+      'compose.link': 'Link',
+      'compose.clear': 'Clear',
+      'compose.bodyPlaceholder': 'Write something…',
+      'compose.sendHint': 'A copy is saved to Exchange Sent Items',
+      'compose.sending': 'Sending via EWS…',
+      'compose.cancel': 'Cancel',
+      'compose.send': 'Send',
+      'compose.needRecipient': 'Add at least one recipient',
+      'compose.needSubject': 'Add a subject',
+      'compose.sent': 'Message sent',
+      'compose.sendFailed': 'Send failed: {message}',
+      'compose.linkTitle': 'Insert link',
+      'compose.linkPlaceholder': 'https://',
+      'compose.linkConfirm': 'Insert',
+      'compose.linkInvalid': 'The link must start with http:// or https://',
+
+      'setup.connectTitle': 'Connect your Exchange mailbox',
+      'setup.editTitle': 'Edit mailbox account',
+      'setup.lead': 'Enter the account details; the credentials stay on this machine.',
+      'setup.email': 'Email address',
+      'setup.endpoint': 'EWS URL',
+      'setup.endpointHint': 'e.g. https://mail.company.com/EWS/Exchange.asmx',
+      'setup.domain': 'Domain',
+      'setup.domainHint': 'NTLM domain, e.g. COMPANY',
+      'setup.username': 'Username',
+      'setup.usernameHint': 'Domain account or email prefix',
+      'setup.password': 'Password',
+      'setup.keepPassword': '(leave blank to keep the saved password)',
+      'setup.insecure': 'Skip certificate check (internal self-signed certificates only)',
+      'setup.test': 'Test connection',
+      'setup.clear': 'Clear configuration',
+      'setup.save': 'Save and open',
+      'setup.testing': 'Connecting to Exchange…',
+      'setup.testOk': 'Connected: {folder}, {total} messages, {unread} unread',
+      'setup.testFailed': 'Connection failed: {message}',
+      'setup.saving': 'Saving and verifying…',
+      'setup.saved': 'Account saved',
+      'setup.saveFailed': 'Save failed: {message}',
+      'setup.clearConfirm': 'Clear the saved account?',
+      'setup.clearBody': 'The account, password and local cache will be removed permanently.',
+      'setup.cleared': 'Configuration cleared',
+      'setup.clearFailed': 'Clear failed: {message}',
+      'setup.needFieldsTest': 'EWS URL, username and password are required',
+      'setup.needHttps': 'The EWS URL must start with https://',
+      'setup.needFieldsSave': 'EWS URL, domain and username are required',
+      'setup.needPassword': 'Enter the password',
+      'setup.connectionFailed': 'Exchange connection failed: {message}',
+
+      'dialog.confirm': 'OK',
+      'dialog.cancel': 'Cancel',
+      'dialog.close': 'Close',
+      'dialog.delete': 'Delete message',
+      'dialog.deleteBody': '“{subject}” will move to Deleted Items.',
+      'dialog.deleteHard': 'Delete permanently',
+      'dialog.deleteHardBody': '“{subject}” will be permanently deleted. This cannot be undone.',
+
+      'time.yesterday': 'Yesterday',
+
+      'toast.synced': 'Synced',
+      'toast.deleted': 'Moved to Deleted Items',
+      'toast.deletedHard': 'Deleted permanently',
+      'toast.deleteFailed': 'Delete failed: {message}',
+
+      'error.NOT_CONFIGURED': 'No Exchange account configured. Complete the setup first.',
+      'error.EWS_CREDENTIALS': 'Exchange rejected these credentials. Check the account and password.',
+      'error.EWS_TIMEOUT': 'Connecting to Exchange timed out.',
+      'error.EWS_UNREACHABLE': 'The EWS endpoint could not be reached. Check the URL, network and certificate.',
+      'error.EWS_INVALID': 'The request is incomplete or invalid.',
+      'error.INVALID_CONFIG': 'The account configuration is incomplete.',
+      'error.NOT_FOUND': 'The requested resource was not found.',
+      'error.METHOD_NOT_ALLOWED': 'This method is not allowed for the endpoint.',
+      'error.PAYLOAD_TOO_LARGE': 'The request body is too large.',
+      'error.EWS_AUTH': 'Exchange did not accept NTLM authentication.',
+      'error.EWS_NOT_FOUND': 'The message or attachment no longer exists.',
+      'error.EWS_HTTP': 'Exchange returned an error status.',
+      'error.INTERNAL': 'Internal server error.',
+      'error.UNKNOWN': 'Request failed (HTTP {status}).',
+    },
+
+    zh: {
+      'app.title': '邮箱',
+      'app.brand': '邮件',
+      'app.connecting': '正在连接公司 Exchange…',
+      'app.connected': 'Exchange · {email}',
+      'app.connectionFailed': '连接失败 · {email}',
+      'app.notConfigured': '尚未配置 Exchange 账号',
+      'app.syncing': '正在同步 Exchange 收件箱',
+      'app.waiting': '等待云端注入账号环境变量',
+
+      'topbar.search': '搜索发件人、主题或正文',
+      'topbar.searchLabel': '搜索邮件',
+      'topbar.refresh': '刷新收件箱',
+      'topbar.settings': '账号设置',
+      'topbar.compose': '写邮件',
+
+      'folders.label': '邮箱',
+      'folders.inbox': '收件箱',
+      'folders.sent': '已发送',
+      'folders.drafts': '草稿',
+      'folders.deleted': '已删除',
+      'folders.connected': '已连接',
+      'folders.disconnected': '未连接',
+      'folders.account': '账号',
+      'folders.protocol': '协议',
+      'folders.sync': '同步',
+      'folders.notConfigured': '未配置',
+
+      'list.all': '全部',
+      'list.unread': '未读',
+      'list.attach': '带附件',
+      'list.newest': '最新',
+      'list.loading': '正在同步 Exchange 收件箱',
+      'list.loadingMore': '正在加载更早的邮件…',
+      'list.summaryMore': '共 {total} 封 · 已加载 {loaded}，继续下滑加载',
+      'list.summaryDone': '共 {total} 封 · 已全部加载',
+      'list.emptySearchTitle': '没有匹配的邮件',
+      'list.emptySearchHint': '换个关键词再试',
+      'list.emptyTitle': '这里还没有邮件',
+      'list.emptyHint': '新邮件到达后会出现在这里',
+      'list.unknownSender': '未知发件人',
+      'list.noSubject': '(无主题)',
+      'list.unreadTitle': '未读 {count} 封',
+
+      'reader.selectTitle': '选择一封邮件开始阅读',
+      'reader.selectHint': '正文图片会自动加载，附件按需下载。',
+      'reader.loading': '正在读取邮件…',
+      'reader.reply': '回复',
+      'reader.forward': '转发',
+      'reader.delete': '删除',
+      'reader.toMe': '{time} · 发给我',
+      'reader.footer': '正文由 EWS 获取 · 附件按需下载',
+      'reader.connected': 'Exchange 已连接',
+      'reader.attachmentOne': '附件 1 个 · 点击下载',
+      'reader.attachments': '附件 {count} 个 · 点击下载',
+      'reader.download': '下载',
+      'reader.downloading': '下载中 {percent}%',
+      'reader.saved': '已保存 {size}',
+      'reader.retry': '失败，点击重试',
+      'reader.downloaded': '已下载 {name}',
+      'reader.downloadFailed': '附件下载失败：{message}',
+      'reader.imageUnavailable': '图片无法加载',
+      'reader.noBody': '(无正文)',
+      'reader.deleting': '正在删除…',
+      'reader.moving': '正在移动…',
+      'reader.replyPrefix': '回复：{subject}',
+      'reader.forwardPrefix': '转发：{subject}',
+      'reader.quoteSeparator': '\n\n—— 原邮件 ——\n',
+      'reader.quoteFrom': '发件人：{name} <{email}>\n',
+      'reader.quoteTime': '时间：{time}\n',
+
+      'compose.title': '写邮件',
+      'compose.to': '收件人',
+      'compose.toHint': '多个地址用逗号分隔',
+      'compose.cc': '抄送',
+      'compose.optional': '可选',
+      'compose.subject': '主题',
+      'compose.subjectPlaceholder': '邮件主题',
+      'compose.body': '正文',
+      'compose.bodyHint': '纯文本或 HTML',
+      'compose.formatLabel': '正文格式',
+      'compose.text': '纯文本',
+      'compose.html': 'HTML',
+      'compose.bold': '加粗',
+      'compose.italic': '斜体',
+      'compose.underline': '下划线',
+      'compose.list': '• 列表',
+      'compose.link': '链接',
+      'compose.clear': '清除',
+      'compose.bodyPlaceholder': '写点什么……',
+      'compose.sendHint': '发送后保存到 Exchange 已发送',
+      'compose.sending': '正在通过 EWS 发送…',
+      'compose.cancel': '取消',
+      'compose.send': '发送',
+      'compose.needRecipient': '请填写收件人邮箱',
+      'compose.needSubject': '请填写邮件主题',
+      'compose.sent': '邮件已发送',
+      'compose.sendFailed': '发送失败：{message}',
+      'compose.linkTitle': '插入链接',
+      'compose.linkPlaceholder': 'https://',
+      'compose.linkConfirm': '插入',
+      'compose.linkInvalid': '链接必须以 http:// 或 https:// 开头',
+
+      'setup.connectTitle': '连接 Exchange 邮箱',
+      'setup.editTitle': '修改邮箱账号',
+      'setup.lead': '填写账号信息，连接成功后即可读写邮件。凭据只保存在本机。',
+      'setup.email': '邮箱地址',
+      'setup.endpoint': 'EWS 地址',
+      'setup.endpointHint': '形如 https://mail.company.com/EWS/Exchange.asmx',
+      'setup.domain': '域名',
+      'setup.domainHint': 'NTLM 域，如 COMPANY',
+      'setup.username': '用户名',
+      'setup.usernameHint': '域账号或邮箱前缀',
+      'setup.password': '密码',
+      'setup.keepPassword': '（留空则沿用已保存的密码）',
+      'setup.insecure': '跳过证书校验（仅内网自签证书时使用）',
+      'setup.test': '测试连接',
+      'setup.clear': '清除配置',
+      'setup.save': '保存并进入',
+      'setup.testing': '正在连接 Exchange…',
+      'setup.testOk': '连接成功：{folder} {total} 封，未读 {unread} 封',
+      'setup.testFailed': '连接失败：{message}',
+      'setup.saving': '正在保存并验证…',
+      'setup.saved': '已保存账号',
+      'setup.saveFailed': '保存失败：{message}',
+      'setup.clearConfirm': '清除已保存的账号配置？',
+      'setup.clearBody': '账号、密码与本地缓存都会被删除，此操作不可恢复。',
+      'setup.cleared': '已清除配置',
+      'setup.clearFailed': '清除失败：{message}',
+      'setup.needFieldsTest': 'EWS 地址、用户名和密码都需要填写',
+      'setup.needHttps': 'EWS 地址必须以 https:// 开头',
+      'setup.needFieldsSave': 'EWS 地址、域名和用户名都需要填写',
+      'setup.needPassword': '请填写密码',
+      'setup.connectionFailed': '连接 Exchange 失败：{message}',
+
+      'dialog.confirm': '确定',
+      'dialog.cancel': '取消',
+      'dialog.close': '关闭',
+      'dialog.delete': '删除邮件',
+      'dialog.deleteBody': '「{subject}」会移到「已删除」。',
+      'dialog.deleteHard': '彻底删除',
+      'dialog.deleteHardBody': '「{subject}」将被彻底删除，此操作不可恢复。',
+
+      'time.yesterday': '昨天',
+
+      'toast.synced': '已同步',
+      'toast.deleted': '已移到「已删除」',
+      'toast.deletedHard': '已彻底删除',
+      'toast.deleteFailed': '删除失败：{message}',
+
+      'error.NOT_CONFIGURED': '尚未配置 Exchange 账号，请先在插件里完成设置。',
+      'error.EWS_CREDENTIALS': 'Exchange 拒绝了当前凭据，请检查账号与密码。',
+      'error.EWS_TIMEOUT': '连接 Exchange 超时。',
+      'error.EWS_UNREACHABLE': '无法连接 EWS 地址，请检查地址、网络与证书。',
+      'error.EWS_INVALID': '请求参数不完整或格式不正确。',
+      'error.INVALID_CONFIG': '账号配置不完整。',
+      'error.NOT_FOUND': '请求的资源不存在。',
+      'error.METHOD_NOT_ALLOWED': '该接口不支持此请求方法。',
+      'error.PAYLOAD_TOO_LARGE': '请求体过大。',
+      'error.EWS_AUTH': 'Exchange 未接受 NTLM 认证。',
+      'error.EWS_NOT_FOUND': '邮件或附件已不存在。',
+      'error.EWS_HTTP': 'Exchange 返回了错误状态。',
+      'error.INTERNAL': '服务器内部错误。',
+      'error.UNKNOWN': '请求失败（HTTP {status}）。',
+    },
+  };
+
+  function normalizeLang(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    return raw === 'zh' || raw.startsWith('zh-') ? 'zh' : 'en';
+  }
+
+  function interpolate(template, vars) {
+    return String(template).replace(/\{(\w+)\}/g, (match, name) => {
+      const value = vars && vars[name];
+      return value === undefined || value === null ? match : String(value);
+    });
+  }
+
+  function translate(lang, key, vars) {
+    const table = dictionaries[normalizeLang(lang)] || dictionaries.en;
+    const template = table[key] ?? dictionaries.en[key] ?? key;
+    return interpolate(template, vars);
+  }
+
+  const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams('');
+  const initial = params.get('lang') ||
+    (typeof navigator !== 'undefined' ? navigator.languages?.[0] || navigator.language : '') ||
+    'en';
+  let active = normalizeLang(initial);
+
+  function t(key, vars) {
+    return translate(active, key, vars);
+  }
+
+  function apply(root) {
+    if (typeof document === 'undefined') return;
+    const scope = root || document;
+    for (const node of scope.querySelectorAll('[data-i18n]')) {
+      node.textContent = t(node.dataset.i18n);
+    }
+    for (const node of scope.querySelectorAll('[data-i18n-placeholder]')) {
+      node.setAttribute('placeholder', t(node.dataset.i18nPlaceholder));
+    }
+    for (const node of scope.querySelectorAll('[data-i18n-title]')) {
+      node.setAttribute('title', t(node.dataset.i18nTitle));
+    }
+    for (const node of scope.querySelectorAll('[data-i18n-aria-label]')) {
+      node.setAttribute('aria-label', t(node.dataset.i18nAriaLabel));
+    }
+  }
+
+  function setLang(lang) {
+    active = normalizeLang(lang);
+    if (typeof document === 'undefined') return active;
+    document.documentElement.lang = active === 'zh' ? 'zh-CN' : 'en';
+    document.title = t('app.title');
+    apply(document);
+    return active;
+  }
+
+  function getLang() {
+    return active;
+  }
+
+  const api = { dictionaries, normalizeLang, translate, t, setLang, getLang, apply };
+  if (typeof global === 'object' && global) global.MailI18n = api;
+  if (typeof document !== 'undefined') setLang(active);
+})(typeof window !== 'undefined' ? window : globalThis);

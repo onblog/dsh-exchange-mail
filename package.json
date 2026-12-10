@@ -1,0 +1,95 @@
+{
+  "name": "dsh-exchange-mail",
+  "version": "0.1.0",
+  "description": "Exchange (EWS) mailbox for DeepSeek Harness: a sidebar client, a setup wizard and an agent CLI.",
+  "license": "AGPL-3.0-only",
+  "author": {
+    "name": "Martin",
+    "email": "onblog@users.noreply.github.com",
+    "url": "https://github.com/onblog"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "bin": {
+    "dsh-exchange-mail": "scripts/mail.mjs"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "displayName": "Exchange 邮箱",
+    "description": "Exchange (EWS) 邮箱：侧边栏收发信、附件下载与 Agent CLI",
+    "homepage": "https://github.com/onblog/dsh-exchange-mail",
+    "repository": "https://github.com/onblog/dsh-exchange-mail",
+    "engines": {
+      "dsh": ">=0.2.0-rc.2 <0.3.0"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ]
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ],
+      "platform": "web"
+    }
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "dsh": ">=0.2.0-rc.2 <0.3.0"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "exchange",
+    "ews",
+    "mail",
+    "email",
+    "ntlm",
+    "agent-cli"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "verify": "node scripts/verify.mjs",
+    "check": "npm test && npm run verify",
+    "prepublishOnly": "npm run check"
+  },
+  "files": [
+    "lib",
+    "public",
+    "locale",
+    "detail",
+    "docs",
+    "scripts",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onblog/dsh-exchange-mail.git"
+  },
+  "homepage": "https://github.com/onblog/dsh-exchange-mail",
+  "bugs": {
+    "url": "https://github.com/onblog/dsh-exchange-mail/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

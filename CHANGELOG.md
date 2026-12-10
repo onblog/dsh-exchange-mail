@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0
+
+First public release.
+
+- Exchange (EWS) mailbox panel in the DSH sidebar: folders, paginated list with infinite scroll, server-side search and filters, sanitized HTML reader, plain-text and HTML composer, attachment download with progress, and in-app confirmation dialogs.
+- In-tree NTLMv2 and SOAP implementations; no Python, native modules or runtime dependencies.
+- First-run setup wizard plus CLI `setup`, so an agent or a headless deployment can configure the account without the UI.
+- `scripts/mail.mjs` CLI for list / read / send / download / mark / delete with `--json` output.
+- Bilingual panel and CLI (Chinese / English), following the Host locale and `LANG`.
+- Host-session check on `/dsh-exchange-mail/api/*`, HTTPS-only EWS endpoints, and a 0600 account file with `EXCHANGE_MAIL_*` environment overrides.
+- Agent hand-off through `DSH_EXCHANGE_MAIL_CLI` and a dynamic system-prompt note.

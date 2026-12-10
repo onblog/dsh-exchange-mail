@@ -1,0 +1,1413 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Martin
+
+/**
+ * Mailbox panel runtime. Every request goes to this plugin's own Host route
+ * (`/dsh-exchange-mail/api/*`); nothing is sent to a third party.
+ *
+ * The panel is deliberately framework-free: it is a same-origin page mounted in
+ * an iframe by `lib/client.js`, and all visible text comes from `i18n.js`.
+ */
+(() => {
+  'use strict';
+
+  const i18n = window.MailI18n;
+  if (!i18n) return;
+  const t = (key, vars) => i18n.t(key, vars);
+  const locale = () => (i18n.getLang() === 'zh' ? 'zh-CN' : 'en-US');
+
+  const PREFIX = '/dsh-exchange-mail';
+  const API = new URL(`${PREFIX}/api/`, location.origin);
+  const params = new URLSearchParams(location.search);
+  const demo = params.get('demo') === '1';
+  const PAGE_SIZE = 30;
+
+  const state = {
+    folder: 'inbox',
+    filter: 'all',
+    query: '',
+    items: [],
+    total: 0,
+    selectedId: '',
+    account: null,
+    connected: false,
+    unread: 0,
+    syncedAt: '',
+    status: null,
+    setupAccount: null,
+    message: null,
+    loading: false,
+    loadingMore: false,
+    hasMore: true,
+  };
+
+  const $ = (selector) => document.querySelector(selector);
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const icon = (name) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `#${name}`);
+    node.append(use);
+    return node;
+  };
+
+  // ---- Theme ---------------------------------------------------------------
+  // The Host passes the theme through the iframe URL and postMessage; the OS is
+  // only a fallback when the panel is opened directly (demo mode).
+  function setTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+  }
+  const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+  const initialTheme = params.get('theme');
+  setTheme(initialTheme === 'dark' || initialTheme === 'light' ? initialTheme : systemTheme.matches ? 'dark' : 'light');
+  systemTheme.addEventListener('change', (event) => {
+    if (!document.documentElement.dataset.themeLocked) setTheme(event.matches ? 'dark' : 'light');
+  });
+
+  // ---- Requests ------------------------------------------------------------
+  async function api(path, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    if (options.body) headers['content-type'] = 'application/json';
+    const response = await fetch(new URL(path, API), { ...options, cache: 'no-store', headers });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || payload?.error) {
+      const error = new Error(payload?.error?.message || t('error.UNKNOWN', { status: response.status }));
+      error.code = payload?.error?.code || 'HTTP';
+      error.status = response.status;
+      throw error;
+    }
+    return payload;
+  }
+
+  function localizeError(error) {
+    const key = `error.${error?.code}`;
+    const table = i18n.dictionaries[i18n.getLang()] || i18n.dictionaries.en;
+    if (Object.hasOwn(table, key) || Object.hasOwn(i18n.dictionaries.en, key)) {
+      return t(key, { status: error?.status });
+    }
+    return error?.message || t('error.INTERNAL');
+  }
+
+  let toastTimer = 0;
+  function toast(message, isError = false) {
+    const node = $('#toast');
+    node.textContent = message;
+    node.classList.toggle('error', isError);
+    node.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => node.classList.remove('show'), 2600);
+  }
+
+  // ---- Formatting ----------------------------------------------------------
+  function formatTime(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    const now = new Date();
+    if (date.toDateString() === now.toDateString()) {
+      return new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+    }
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (date.toDateString() === yesterday.toDateString()) return t('time.yesterday');
+    return new Intl.DateTimeFormat(
+      locale(),
+      i18n.getLang() === 'zh' ? { month: '2-digit', day: '2-digit' } : { month: 'short', day: 'numeric' },
+    ).format(date);
+  }
+
+  function formatDateTime(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    const options = i18n.getLang() === 'zh'
+      ? { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
+      : { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false };
+    return new Intl.DateTimeFormat(locale(), options).format(date);
+  }
+
+  function formatSize(size) {
+    const value = Number(size || 0);
+    if (value < 1024) return `${value} B`;
+    if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
+    return `${(value / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function initial(name, email) {
+    const source = (name || email || '?').trim();
+    const first = source.slice(0, 1);
+    return /[a-z]/i.test(first) ? first.toUpperCase() : first;
+  }
+
+  function avatarClass(seed) {
+    const palette = ['b', 'g', 'a', 'r', ''];
+    let hash = 0;
+    for (const char of String(seed || '')) hash = (hash + char.codePointAt(0)) % 997;
+    return palette[hash % palette.length];
+  }
+
+  // ---- In-app dialog -------------------------------------------------------
+  // Native confirm()/prompt() are deliberately not used: the Host forbids
+  // browser chrome inside a panel, and native dialogs cannot be styled.
+  let activeDialog = null;
+
+  function openDialog({ title, body = '', confirm = t('dialog.confirm'), cancel = t('dialog.cancel'), danger = false, input = null, placeholder = '', validate = null }) {
+    return new Promise((resolve) => {
+      if (activeDialog) activeDialog.close(null);
+      const root = $('#dialog');
+      const titleNode = $('#dialog-title');
+      const bodyNode = $('#dialog-body');
+      const errorNode = $('#dialog-error');
+      const inputNode = $('#dialog-input');
+      const cancelNode = $('#dialog-cancel');
+      const confirmNode = $('#dialog-confirm');
+      const previousFocus = document.activeElement;
+
+      titleNode.textContent = title;
+      bodyNode.textContent = body;
+      errorNode.hidden = true;
+      errorNode.textContent = '';
+      inputNode.hidden = input === null;
+      inputNode.value = input === null ? '' : String(input);
+      inputNode.placeholder = placeholder;
+      cancelNode.textContent = cancel;
+      confirmNode.textContent = confirm;
+      confirmNode.classList.toggle('danger', danger);
+      confirmNode.classList.toggle('primary', !danger);
+      root.hidden = false;
+
+      let settled = false;
+      const close = (value) => {
+        if (settled) return;
+        settled = true;
+        root.hidden = true;
+        activeDialog = null;
+        document.removeEventListener('keydown', onKeyDown, true);
+        root.removeEventListener('click', onBackdrop);
+        confirmNode.removeEventListener('click', onConfirm);
+        cancelNode.removeEventListener('click', onCancel);
+        if (previousFocus instanceof HTMLElement) previousFocus.focus();
+        resolve(value);
+      };
+      const showError = (message) => {
+        errorNode.textContent = message;
+        errorNode.hidden = false;
+      };
+      const onConfirm = () => {
+        const value = inputNode.hidden ? true : inputNode.value.trim();
+        if (validate) {
+          const problem = validate(value);
+          if (problem) {
+            showError(problem);
+            inputNode.focus();
+            return;
+          }
+        }
+        close(value);
+      };
+      const onCancel = () => close(null);
+      const onBackdrop = (event) => {
+        if (event.target === root) close(null);
+      };
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          close(null);
+        } else if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          onConfirm();
+        }
+      };
+
+      activeDialog = { close };
+      confirmNode.addEventListener('click', onConfirm);
+      cancelNode.addEventListener('click', onCancel);
+      root.addEventListener('click', onBackdrop);
+      document.addEventListener('keydown', onKeyDown, true);
+      (inputNode.hidden ? confirmNode : inputNode).focus();
+    });
+  }
+
+  // ---- Account bar ---------------------------------------------------------
+  function renderAccount(status) {
+    const safe = status || { account: {}, connected: false, unreadCount: 0 };
+    state.status = safe;
+    state.account = safe.account || {};
+    state.connected = Boolean(safe.connected);
+    state.syncedAt = safe.syncedAt || '';
+    const email = state.account.email || '';
+    if (!state.account.configured) {
+      $('#account-line').textContent = t('app.notConfigured');
+    } else if (state.connected) {
+      $('#account-line').textContent = t('app.connected', { email });
+    } else {
+      $('#account-line').textContent = t('app.connectionFailed', { email });
+    }
+    state.unread = Number(safe.unreadCount || 0);
+    $('#account-state').textContent = state.connected ? t('folders.connected') : t('folders.disconnected');
+    $('#account-state-row').classList.toggle('off', !state.connected);
+    renderUnreadBadge();
+    $('#env-user').textContent = email || t('folders.notConfigured');
+    $('#sync-time').textContent = safe.syncedAt ? formatTime(safe.syncedAt) : '—';
+  }
+
+  function renderUnreadBadge() {
+    const badge = $('#unread-badge');
+    const unread = Math.max(0, Number(state.unread || 0));
+    badge.hidden = unread <= 0;
+    badge.textContent = unread.toLocaleString(locale());
+    badge.title = t('list.unreadTitle', { count: unread });
+  }
+
+  // Decrement locally for instant feedback, then reconcile with the server so
+  // multi-device reads stay accurate.
+  let unreadReconcileTimer = 0;
+  function markOneRead() {
+    state.unread = Math.max(0, Number(state.unread || 0) - 1);
+    renderUnreadBadge();
+    clearTimeout(unreadReconcileTimer);
+    unreadReconcileTimer = setTimeout(() => {
+      if (!demo) loadStatus().catch(() => {});
+    }, 2000);
+  }
+
+  // ---- List ----------------------------------------------------------------
+  function skeleton() {
+    const list = $('#list');
+    list.replaceChildren();
+    for (let index = 0; index < 6; index += 1) {
+      const row = el('div', 'skeleton-row');
+      const meta = el('div');
+      meta.style.display = 'grid';
+      meta.style.gap = '7px';
+      meta.append(el('div', 'sk line'), el('div', 'sk line short'));
+      row.append(el('div', 'sk dot'), el('div', 'sk avatar'), meta, el('div', 'sk time'));
+      list.append(row);
+    }
+  }
+
+  function renderRow(item) {
+    const row = el('article', `row${item.isRead ? '' : ' unread'}`);
+    if (item.id === state.selectedId) row.classList.add('on');
+    row.dataset.id = item.id;
+    const mark = el('span', 'mark');
+    const avatar = el('span', `avatar ${avatarClass(item.from?.email || item.subject)}`, initial(item.from?.name, item.from?.email));
+    const meta = el('div', 'meta');
+    const line1 = el('div', 'line1');
+    const sender = item.from?.name || item.from?.email || t('list.unknownSender');
+    line1.append(el('span', 'from', sender));
+    const subject = el('div', 'subject');
+    subject.append(el('span', '', item.subject || t('list.noSubject')));
+    if (item.hasAttachments) subject.append(icon('i-clip'));
+    const snippet = el('div', 'snippet', (item.preview || '').replace(/\s+/g, ' ').trim());
+    meta.append(line1, subject, snippet);
+    const right = el('div', 'right', formatTime(item.receivedAt));
+    row.append(mark, avatar, meta, right);
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    row.setAttribute('aria-label', `${sender} — ${item.subject || t('list.noSubject')}`);
+    const open = () => selectMessage(item.id).catch((error) => toast(localizeError(error), true));
+    row.addEventListener('click', open);
+    row.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        open();
+      }
+    });
+    return row;
+  }
+
+  function emptyState() {
+    const empty = el('div', 'empty');
+    empty.append(
+      el('strong', '', state.query ? t('list.emptySearchTitle') : t('list.emptyTitle')),
+      el('div', '', state.query ? t('list.emptySearchHint') : t('list.emptyHint')),
+    );
+    return empty;
+  }
+
+  function renderFoot() {
+    const foot = $('#listfoot');
+    const text = $('#listfoot-text');
+    const spin = foot.querySelector('.spin');
+    if (state.loading || state.loadingMore) {
+      spin?.removeAttribute('hidden');
+      text.textContent = state.loading ? t('list.loading') : t('list.loadingMore');
+      return;
+    }
+    spin?.setAttribute('hidden', '');
+    text.textContent = state.hasMore
+      ? t('list.summaryMore', { total: state.total, loaded: state.items.length })
+      : t('list.summaryDone', { total: state.total });
+  }
+
+  function renderList({ appendFrom = -1 } = {}) {
+    const list = $('#list');
+    if (appendFrom < 0) {
+      list.replaceChildren();
+      if (!state.items.length) list.append(emptyState());
+      for (const item of state.items) list.append(renderRow(item));
+    } else {
+      for (const item of state.items.slice(appendFrom)) list.append(renderRow(item));
+    }
+    renderFoot();
+  }
+
+  async function loadList({ reset = true } = {}) {
+    if (reset) {
+      state.loading = true;
+      state.loadingMore = false;
+      state.items = [];
+      state.total = 0;
+      state.hasMore = true;
+      skeleton();
+    } else {
+      if (!state.hasMore || state.loading || state.loadingMore) return;
+      state.loadingMore = true;
+      renderFoot();
+    }
+
+    const before = state.items.length;
+    try {
+      if (demo) {
+        await new Promise((resolve) => setTimeout(resolve, 160));
+        const all = demoMessages().filter((item) => demoMatches(item));
+        state.items = state.items.concat(all.slice(before, before + PAGE_SIZE));
+        state.total = all.length;
+      } else {
+        const query = new URLSearchParams({
+          folder: state.folder,
+          q: state.query,
+          filter: state.filter,
+          offset: String(before),
+          limit: String(PAGE_SIZE),
+        });
+        const result = await api(`messages?${query}`);
+        state.items = state.items.concat(result.items || []);
+        state.total = Number(result.total ?? state.items.length);
+      }
+      state.hasMore = state.items.length < state.total;
+      state.loading = false;
+      state.loadingMore = false;
+      renderList({ appendFrom: reset ? -1 : before });
+      // Fill the viewport when the first page is shorter than the list area.
+      requestAnimationFrame(maybeLoadMore);
+    } catch (error) {
+      state.loading = false;
+      state.loadingMore = false;
+      if (reset) {
+        state.items = [];
+        renderList();
+      } else {
+        renderFoot();
+      }
+      $('#listfoot-text').textContent = localizeError(error);
+      if (!demo) toast(localizeError(error), true);
+    }
+  }
+
+  function maybeLoadMore() {
+    const list = $('#list');
+    if (!list || !state.hasMore || state.loading || state.loadingMore) return;
+    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 240) loadList({ reset: false });
+  }
+
+  // ---- Reader --------------------------------------------------------------
+  function quoteText(message) {
+    const name = message.from?.name || '';
+    const email = message.from?.email || '';
+    return t('reader.quoteSeparator') +
+      t('reader.quoteFrom', { name, email }) +
+      t('reader.quoteTime', { time: formatDateTime(message.receivedAt) });
+  }
+
+  function renderReader(message) {
+    state.message = message;
+    const reader = $('#reader');
+    reader.classList.remove('empty-reader');
+    reader.replaceChildren();
+
+    const head = el('header', 'readerhead');
+    const top = el('div', 'rhead-top');
+    top.append(el('h2', '', message.subject || t('list.noSubject')));
+    const acts = el('div', 'acts');
+    const reply = el('button', 'iconbtn');
+    reply.type = 'button';
+    reply.title = t('reader.reply');
+    reply.setAttribute('aria-label', t('reader.reply'));
+    reply.append(icon('i-reply'));
+    reply.addEventListener('click', () =>
+      openComposer({
+        to: message.from?.email || '',
+        subject: t('reader.replyPrefix', { subject: message.subject || '' }),
+        text: quoteText(message),
+      }),
+    );
+    const forward = el('button', 'iconbtn');
+    forward.type = 'button';
+    forward.title = t('reader.forward');
+    forward.setAttribute('aria-label', t('reader.forward'));
+    forward.append(icon('i-forward'));
+    forward.addEventListener('click', () =>
+      openComposer({ subject: t('reader.forwardPrefix', { subject: message.subject || '' }), text: '' }),
+    );
+    acts.append(reply, forward);
+    top.append(acts);
+
+    const people = el('div', 'people');
+    people.append(el('span', 'avatar', initial(message.from?.name, message.from?.email)));
+    const who = el('div', 'who');
+    const strong = el('b', '', message.from?.name || message.from?.email || t('list.unknownSender'));
+    who.append(strong);
+    if (message.from?.email) who.append(el('span', 'addr', `<${message.from.email}>`));
+    people.append(who, el('span', 'time', t('reader.toMe', { time: formatDateTime(message.receivedAt) })));
+    head.append(top, people);
+
+    const body = el('div', 'readerbody');
+    body.append(renderBody(message));
+    const attachments = renderAttachments(message);
+    if (attachments) body.append(attachments);
+
+    const foot = el('footer', 'readerfoot');
+    const replyButton = el('button', 'btn primary');
+    replyButton.type = 'button';
+    replyButton.append(icon('i-reply'), document.createTextNode(t('reader.reply')));
+    replyButton.addEventListener('click', () => reply.click());
+    const forwardButton = el('button', 'btn');
+    forwardButton.type = 'button';
+    forwardButton.append(icon('i-forward'), document.createTextNode(t('reader.forward')));
+    forwardButton.addEventListener('click', () => forward.click());
+    const deleteButton = el('button', 'btn danger');
+    deleteButton.type = 'button';
+    deleteButton.append(icon('i-trash'), document.createTextNode(t('reader.delete')));
+    deleteButton.addEventListener('click', () => deleteMessage(message, deleteButton));
+    foot.append(replyButton, forwardButton, deleteButton, el('span', 'spacer'));
+    const pill = el('span', 'pill green');
+    pill.append(el('i', 'dot'), document.createTextNode(t('reader.connected')));
+    foot.append(pill, el('span', 'hint', t('reader.footer')));
+
+    reader.append(head, body, foot);
+  }
+
+  // Render the body straight into the DOM (no iframe): strip scripts, styles and
+  // inline styling first, then apply our own typography so light and dark
+  // themes, font size and line height match the panel.
+  const DROP_TAGS = 'script,style,link,meta,title,base,iframe,object,embed,form,input,button,textarea,select,video,audio,noscript,svg,math,canvas,template';
+  // Legacy mail hardcodes black text and white backgrounds through presentational
+  // attributes, which turns into black-on-dark here, so those attributes are dropped.
+  const DROP_ATTRIBUTES = new Set(['color', 'bgcolor', 'background', 'text', 'link', 'vlink', 'alink', 'face', 'size']);
+  function sanitizeHtml(html) {
+    const cleaned = String(html || '')
+      .replace(/<!DOCTYPE[^>]*>/gi, '')
+      .replace(/<\/?(html|head|body)[^>]*>/gi, '');
+    const template = document.createElement('template');
+    template.innerHTML = cleaned;
+    template.content.querySelectorAll(DROP_TAGS).forEach((node) => node.remove());
+    for (const node of template.content.querySelectorAll('*')) {
+      for (const attribute of Array.from(node.attributes)) {
+        const name = attribute.name.toLowerCase();
+        const value = attribute.value || '';
+        if (
+          name.startsWith('on') ||
+          DROP_ATTRIBUTES.has(name) ||
+          name === 'srcset' ||
+          name === 'class' ||
+          name === 'id' ||
+          name === 'style'
+        ) {
+          node.removeAttribute(attribute.name);
+          continue;
+        }
+        // Remote and data: images load automatically; the Host rewrites cid: references.
+        if (name === 'src' && /^\s*cid:/i.test(value)) node.removeAttribute('src');
+        if (name === 'src') node.setAttribute('loading', 'lazy');
+        if (name === 'href' && /^\s*(javascript|data):/i.test(value)) node.removeAttribute('href');
+      }
+      if (node.tagName === 'A' && node.getAttribute('href')) {
+        node.setAttribute('target', '_blank');
+        node.setAttribute('rel', 'noopener noreferrer');
+      }
+    }
+    return template.innerHTML;
+  }
+
+  function renderBody(message) {
+    const isHtml = String(message.bodyType || '').toUpperCase() === 'HTML' && Boolean(message.body);
+    if (!isHtml) {
+      const pre = el('pre');
+      pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0;color:inherit';
+      pre.textContent = message.body || message.preview || t('reader.noBody');
+      return pre;
+    }
+    const body = el('div', 'mailbody');
+    body.innerHTML = sanitizeHtml(message.body);
+    degradeBrokenImages(body);
+    return body;
+  }
+
+  // External images can require a login or be dead: replace broken ones with a short note.
+  function degradeBrokenImages(container) {
+    for (const image of container.querySelectorAll('img')) {
+      let settled = false;
+      let timer = 0;
+      const replace = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        image.replaceWith(el('span', 'img-fallback', t('reader.imageUnavailable')));
+      };
+      image.addEventListener(
+        'load',
+        () => {
+          settled = true;
+          clearTimeout(timer);
+        },
+        { once: true },
+      );
+      image.addEventListener('error', replace, { once: true });
+      // Images behind a login hang without firing an error, so treat 12s as a failure.
+      timer = setTimeout(() => {
+        if (!image.complete || image.naturalWidth === 0) replace();
+      }, 12000);
+      if (image.complete && image.naturalWidth === 0) replace();
+    }
+  }
+
+  function renderAttachments(message) {
+    const files = message.attachments || [];
+    if (!files.length) return null;
+    const block = el('section', 'attach-block');
+    const count = files.length;
+    block.append(el('div', 'attach-head', count === 1 ? t('reader.attachmentOne') : t('reader.attachments', { count })));
+    const list = el('div', 'attach-list');
+    for (const file of files) {
+      const button = el('button', 'attach-item');
+      button.type = 'button';
+      button.append(icon('i-download'));
+      const meta = el('div', 'attach-meta');
+      meta.append(
+        el('strong', '', file.name || 'attachment'),
+        el('small', '', `${formatSize(file.size)} · ${file.contentType || 'unknown'}`),
+      );
+      const label = el('span', 'attach-state', t('reader.download'));
+      button.append(meta, label);
+      button.addEventListener('click', () => downloadAttachment(file, button, label, message.id));
+      list.append(button);
+    }
+    block.append(list);
+    return block;
+  }
+
+  // Attachments can be tens of MB, so stream them with a progress percentage and allow retry.
+  async function downloadAttachment(file, button, label, itemId) {
+    if (button.dataset.busy === '1') return;
+    button.dataset.busy = '1';
+    button.disabled = true;
+    label.className = 'attach-state busy';
+    label.textContent = t('reader.downloading', { percent: 0 });
+    try {
+      const url = new URL('attachment', API);
+      url.searchParams.set('item', itemId);
+      url.searchParams.set('attachment', file.id);
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(t('error.UNKNOWN', { status: response.status }));
+      const total = Number(response.headers.get('content-length') || file.size || 0);
+      const chunks = [];
+      let received = 0;
+      if (response.body?.getReader) {
+        const reader = response.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+          if (total) label.textContent = t('reader.downloading', { percent: Math.min(99, Math.round((received / total) * 100)) });
+        }
+      } else {
+        chunks.push(new Uint8Array(await response.arrayBuffer()));
+        received = chunks[0].length;
+      }
+      const blob = new Blob(chunks, { type: file.contentType || 'application/octet-stream' });
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = file.name || 'attachment';
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 30000);
+      label.className = 'attach-state done';
+      label.textContent = t('reader.saved', { size: formatSize(received) });
+      toast(t('reader.downloaded', { name: file.name || 'attachment' }));
+    } catch (error) {
+      label.className = 'attach-state failed';
+      label.textContent = t('reader.retry');
+      toast(t('reader.downloadFailed', { message: localizeError(error) }), true);
+    } finally {
+      button.dataset.busy = '';
+      button.disabled = false;
+    }
+  }
+
+  async function selectMessage(id) {
+    if (state.selectedId === id) return;
+    state.selectedId = id;
+    renderList();
+    const reader = $('#reader');
+    reader.classList.add('empty-reader');
+    reader.replaceChildren(el('div', 'reader-empty', t('reader.loading')));
+    try {
+      const message = demo
+        ? demoMessages().find((item) => item.id === id) || demoMessages()[0]
+        : await api(`message?id=${encodeURIComponent(id)}`);
+      renderReader(message);
+      const item = state.items.find((entry) => entry.id === id);
+      if (item && !item.isRead) {
+        item.isRead = true;
+        if (state.filter === 'unread') {
+          state.items = state.items.filter((entry) => entry.id !== id);
+          state.total = Math.max(0, state.total - 1);
+        }
+        renderList();
+        if (!demo) api('read', { method: 'POST', body: JSON.stringify({ id }) }).then(markOneRead).catch(() => {});
+        else markOneRead();
+      }
+    } catch (error) {
+      reader.replaceChildren(el('div', 'reader-empty', localizeError(error)));
+      toast(localizeError(error), true);
+    }
+  }
+
+  async function deleteMessage(message, button) {
+    const hard = state.folder === 'deleteditems';
+    const label = message.subject || t('list.noSubject');
+    const confirmed = await openDialog({
+      title: hard ? t('dialog.deleteHard') : t('dialog.delete'),
+      body: hard ? t('dialog.deleteHardBody', { subject: label }) : t('dialog.deleteBody', { subject: label }),
+      confirm: hard ? t('dialog.deleteHard') : t('dialog.delete'),
+      danger: true,
+    });
+    if (!confirmed) return;
+    const original = button.innerHTML;
+    button.disabled = true;
+    button.textContent = hard ? t('reader.deleting') : t('reader.moving');
+    try {
+      if (!demo) await api('delete', { method: 'POST', body: JSON.stringify({ id: message.id, hard }) });
+      else await new Promise((resolve) => setTimeout(resolve, 300));
+      state.items = state.items.filter((item) => item.id !== message.id);
+      state.total = Math.max(0, state.total - 1);
+      state.selectedId = '';
+      state.message = null;
+      renderList();
+      $('#reader').classList.add('empty-reader');
+      $('#reader').replaceChildren(el('div', 'reader-empty', hard ? t('toast.deletedHard') : t('toast.deleted')));
+      toast(hard ? t('toast.deletedHard') : t('toast.deleted'));
+    } catch (error) {
+      button.disabled = false;
+      button.innerHTML = original;
+      toast(t('toast.deleteFailed', { message: localizeError(error) }), true);
+    }
+  }
+
+  // ---- Compose -------------------------------------------------------------
+  let composeMode = 'text';
+
+  function openComposer(prefill = {}) {
+    $('#c-html').innerHTML = '';
+    setComposeMode('text');
+    $('#c-to').value = prefill.to ?? '';
+    $('#c-cc').value = prefill.cc ?? '';
+    $('#c-subject').value = prefill.subject ?? '';
+    $('#c-body').value = prefill.text ?? '';
+    $('#composer').hidden = false;
+    $('#c-hint').textContent = t('compose.sendHint');
+    ($('#c-to').value ? $('#c-subject') : $('#c-to')).focus();
+  }
+
+  function closeComposer() {
+    $('#composer').hidden = true;
+    $('#c-hint').textContent = t('compose.sendHint');
+  }
+
+  document.querySelectorAll('[data-close-composer]').forEach((button) => button.addEventListener('click', closeComposer));
+  $('#composer').addEventListener('click', (event) => {
+    if (event.target === $('#composer')) closeComposer();
+  });
+
+  function escapeText(value) {
+    return String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function plainToHtml(value) {
+    return String(value || '')
+      .split(/\n{2,}/)
+      .map((block) => `<p>${escapeText(block).replace(/\n/g, '<br>')}</p>`)
+      .join('');
+  }
+
+  function setComposeMode(mode) {
+    if (mode === composeMode) return;
+    const textarea = $('#c-body');
+    const editor = $('#c-html');
+    if (mode === 'html') {
+      editor.innerHTML = textarea.value.trim() ? plainToHtml(textarea.value) : '';
+      textarea.hidden = true;
+      editor.hidden = false;
+      $('#c-format').hidden = false;
+      editor.focus();
+    } else {
+      textarea.value = editor.innerText.trim();
+      editor.hidden = true;
+      textarea.hidden = false;
+      $('#c-format').hidden = true;
+      textarea.focus();
+    }
+    composeMode = mode;
+    document.querySelectorAll('[data-compose-mode]').forEach((button) => {
+      button.classList.toggle('on', button.dataset.composeMode === mode);
+    });
+  }
+
+  document.querySelectorAll('[data-compose-mode]').forEach((button) => {
+    button.addEventListener('click', () => setComposeMode(button.dataset.composeMode));
+  });
+
+  document.querySelectorAll('[data-cmd]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const command = button.dataset.cmd;
+      $('#c-html').focus();
+      if (command === 'createLink') {
+        const url = await openDialog({
+          title: t('compose.linkTitle'),
+          confirm: t('compose.linkConfirm'),
+          input: 'https://',
+          placeholder: t('compose.linkPlaceholder'),
+          validate: (value) => (/^https?:\/\/\S+$/i.test(value) ? null : t('compose.linkInvalid')),
+        });
+        if (url) document.execCommand('createLink', false, url);
+        return;
+      }
+      document.execCommand(command, false);
+    });
+  });
+
+  // Strip scripts and event handlers from outgoing HTML.
+  function sanitizeOutgoingHtml(html) {
+    const template = document.createElement('template');
+    template.innerHTML = String(html || '');
+    template.content.querySelectorAll('script,style,iframe,object,embed').forEach((node) => node.remove());
+    for (const node of template.content.querySelectorAll('*')) {
+      for (const attribute of Array.from(node.attributes)) {
+        if (attribute.name.toLowerCase().startsWith('on')) node.removeAttribute(attribute.name);
+        if (['href', 'src'].includes(attribute.name.toLowerCase()) && /^\s*javascript:/i.test(attribute.value || '')) {
+          node.removeAttribute(attribute.name);
+        }
+      }
+    }
+    return template.innerHTML;
+  }
+
+  function parseAddresses(raw) {
+    return String(raw || '')
+      .split(/[,，;；\s]+/)
+      .map((value) => value.trim())
+      .filter((value) => value && value.includes('@'));
+  }
+
+  $('#compose-open').addEventListener('click', () => openComposer({}));
+
+  $('#c-send').addEventListener('click', async () => {
+    const to = parseAddresses($('#c-to').value);
+    const subject = $('#c-subject').value.trim();
+    const editor = $('#c-html');
+    const html = composeMode === 'html' ? sanitizeOutgoingHtml(editor.innerHTML) : '';
+    const text = composeMode === 'html' ? editor.innerText.trim() : $('#c-body').value;
+    if (!to.length) {
+      toast(t('compose.needRecipient'), true);
+      $('#c-to').focus();
+      return;
+    }
+    if (!subject) {
+      toast(t('compose.needSubject'), true);
+      $('#c-subject').focus();
+      return;
+    }
+    const button = $('#c-send');
+    button.disabled = true;
+    $('#c-hint').textContent = t('compose.sending');
+    try {
+      if (!demo) {
+        await api('send', {
+          method: 'POST',
+          body: JSON.stringify({ to, cc: parseAddresses($('#c-cc').value), subject, text, html }),
+        });
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      toast(t('compose.sent'));
+      closeComposer();
+      $('#c-to').value = '';
+      $('#c-cc').value = '';
+      $('#c-subject').value = '';
+      $('#c-body').value = '';
+      $('#c-html').innerHTML = '';
+      setComposeMode('text');
+    } catch (error) {
+      $('#c-hint').textContent = t('compose.sendFailed', { message: localizeError(error) });
+      toast(t('compose.sendFailed', { message: localizeError(error) }), true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  // ---- Navigation ----------------------------------------------------------
+  document.querySelectorAll('[data-folder]').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('[data-folder]').forEach((node) => node.classList.toggle('on', node === button));
+      state.folder = button.dataset.folder;
+      state.items = [];
+      state.selectedId = '';
+      state.message = null;
+      state.query = '';
+      $('#search').value = '';
+      $('#reader').classList.add('empty-reader');
+      $('#reader').replaceChildren(el('div', 'reader-empty', t('reader.selectTitle')));
+      loadList();
+    });
+  });
+
+  document.querySelectorAll('[data-filter]').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (state.filter === button.dataset.filter) return;
+      document.querySelectorAll('[data-filter]').forEach((node) => node.classList.toggle('on', node === button));
+      state.filter = button.dataset.filter;
+      state.selectedId = '';
+      loadList();
+    });
+  });
+
+  $('#list').addEventListener('scroll', () => requestAnimationFrame(maybeLoadMore), { passive: true });
+
+  let searchTimer = 0;
+  $('#search').addEventListener('input', (event) => {
+    const value = event.target.value.trim();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      state.query = value;
+      loadList();
+    }, 350);
+  });
+
+  $('#refresh').addEventListener('click', async () => {
+    await loadStatus();
+    await loadList();
+    toast(t('toast.synced'));
+  });
+
+  async function loadStatus() {
+    if (demo) {
+      renderAccount({
+        account: { configured: true, email: 'demo@example.com' },
+        connected: true,
+        unreadCount: 2,
+        syncedAt: new Date().toISOString(),
+      });
+      return;
+    }
+    try {
+      const status = await api('status');
+      renderAccount(status);
+      if (!status.account.configured) {
+        $('#list').replaceChildren(el('div', 'empty', t('app.notConfigured')));
+        $('#listfoot-text').textContent = t('app.waiting');
+      }
+    } catch (error) {
+      renderAccount({ account: state.account || { configured: true, email: '' }, connected: false, unreadCount: 0 });
+      $('#account-line').textContent = t('setup.connectionFailed', { message: localizeError(error) });
+    }
+  }
+
+  // ---- Demo data (?demo=1, preview only, never touches a real mailbox) -----
+  function demoSeed() {
+    if (i18n.getLang() === 'zh') {
+      return [
+        {
+          subject: '【发布通知】今晚 20:00 服务升级',
+          preview: '本次发布涉及查询与下单链路，值班同学 19:30 前到岗……',
+          from: { name: '张伟', email: 'zhang.wei@example.com' },
+          hasAttachments: true,
+          isRead: false,
+          bodyType: 'HTML',
+          body: '<p>各位好，</p><p>今晚 20:00 例行发布，预计窗口 40 分钟。</p><h3>发布范围</h3><ul><li><b>web-app</b>：新增灰度开关，默认关闭。</li><li><b>gateway</b>：路由策略优化。</li></ul><blockquote>开关默认关闭，发布后需手动打开才会生效。</blockquote>',
+          attachments: [{ id: 'att-1', name: 'release-notes.md', size: 12288, contentType: 'text/markdown' }],
+        },
+        {
+          subject: '【P1】接口 5xx 比例升高至 3.2%',
+          preview: '触发时间 14:22，持续 4 分钟，已自动恢复；请确认是否需要复盘……',
+          from: { name: '监控告警', email: 'alert@example.com' },
+          hasAttachments: false,
+          isRead: false,
+          bodyType: 'Text',
+          body: '触发时间 14:22，持续 4 分钟，已自动恢复。\n请确认是否需要复盘。',
+        },
+        {
+          subject: '回复：FAQ 文案终稿确认',
+          preview: '按昨天评审的意见改了两处，风险提示放到开头，辛苦了。',
+          from: { name: '李娜', email: 'li.na@example.com' },
+          hasAttachments: false,
+          isRead: true,
+          bodyType: 'Text',
+          body: '按昨天评审的意见改了两处，风险提示放到开头，辛苦了。',
+        },
+        {
+          subject: '本月员工体检预约开始',
+          preview: '预约截止本月 15 日，请在体检机构小程序内选择时段……',
+          from: { name: '人力资源部', email: 'hr@example.com' },
+          hasAttachments: false,
+          isRead: true,
+          bodyType: 'Text',
+          body: '预约截止 12 月 15 日，请在体检机构小程序内选择时段。',
+        },
+        {
+          subject: '周一新员工入职清单',
+          preview: '三位新同事周一入职，请相关同学提前准备账号与设备……',
+          from: { name: '人力资源部', email: 'hr@example.com' },
+          hasAttachments: false,
+          isRead: true,
+          bodyType: 'Text',
+          body: '三位新同事周一入职，请相关同学提前准备账号与设备。',
+        },
+        {
+          subject: '本周运维复盘改到周四',
+          preview: '周四 15:00 会议室 B，议题：发布窗口与告警收敛……',
+          from: { name: '王磊', email: 'wang.lei@example.com' },
+          hasAttachments: false,
+          isRead: true,
+          bodyType: 'Text',
+          body: '周四 15:00 会议室 B，议题：发布窗口与告警收敛。',
+        },
+        {
+          subject: '发票 INV-2048 已审批',
+          preview: '供应商发票已通过审批，财务将在本周统一付款……',
+          from: { name: '财务共享中心', email: 'finance@example.com' },
+          hasAttachments: false,
+          isRead: true,
+          bodyType: 'Text',
+          body: '供应商发票已通过审批，财务将在本周统一付款。',
+        },
+        {
+          subject: '设计评审：邮箱空态与错误态',
+          preview: '请评审空列表、加载失败与附件下载失败三种状态的文案……',
+          from: { name: '陈雨', email: 'chen.yu@example.com' },
+          hasAttachments: false,
+          isRead: true,
+          bodyType: 'Text',
+          body: '请评审空列表、加载失败与附件下载失败三种状态的文案。',
+        },
+        {
+          subject: '季度权限复核',
+          preview: '请在周五前确认本季度邮箱与共享目录的访问权限……',
+          from: { name: '安全合规', email: 'security@example.com' },
+          hasAttachments: false,
+          isRead: true,
+          bodyType: 'Text',
+          body: '请在周五前确认本季度邮箱与共享目录的访问权限。',
+        },
+        {
+          subject: '午餐分享：EWS 迁移笔记',
+          preview: '下周三中午分享 EWS 调用与 NTLM 认证的踩坑记录……',
+          from: { name: '平台组', email: 'platform@example.com' },
+          hasAttachments: false,
+          isRead: true,
+          bodyType: 'Text',
+          body: '下周三中午分享 EWS 调用与 NTLM 认证的踩坑记录。',
+        },
+        {
+          subject: '报销单已生成',
+          preview: '本月差旅报销单已生成，请核对金额后提交审批……',
+          from: { name: '财务共享中心', email: 'finance@example.com' },
+          hasAttachments: false,
+          isRead: true,
+          bodyType: 'Text',
+          body: '本月差旅报销单已生成，请核对金额后提交审批。',
+        },
+        {
+          subject: '周六办公网维护',
+          preview: '周六 09:00–12:00 办公网升级，期间 VPN 可能短暂中断……',
+          from: { name: 'IT 运维', email: 'it@example.com' },
+          hasAttachments: false,
+          isRead: true,
+          bodyType: 'Text',
+          body: '周六 09:00–12:00 办公网升级，期间 VPN 可能短暂中断。',
+        },
+      ];
+    }
+    return [
+      {
+        subject: 'Release notice: service upgrade at 20:00',
+        preview: 'Tonight’s release touches the query and checkout paths; on-call should be online by 19:30…',
+        from: { name: 'Zhang Wei', email: 'zhang.wei@example.com' },
+        hasAttachments: true,
+        isRead: false,
+        bodyType: 'HTML',
+        body: '<p>Hello,</p><p>We deploy at 20:00 tonight; the window is about 40 minutes.</p><h3>Scope</h3><ul><li><b>web-app</b>: a new gray-release flag, off by default.</li><li><b>gateway</b>: routing policy cleanup.</li></ul><blockquote>The flag stays off after deployment until it is enabled manually.</blockquote>',
+        attachments: [{ id: 'att-1', name: 'release-notes.md', size: 12288, contentType: 'text/markdown' }],
+      },
+      {
+        subject: '[P1] API 5xx rate rose to 3.2%',
+        preview: 'Started at 14:22, lasted four minutes and recovered automatically; decide whether a review is needed…',
+        from: { name: 'Monitoring', email: 'alert@example.com' },
+        hasAttachments: false,
+        isRead: false,
+        bodyType: 'Text',
+        body: 'Started at 14:22, lasted four minutes and recovered automatically.\nPlease decide whether a review is needed.',
+      },
+      {
+        subject: 'Re: FAQ copy sign-off',
+        preview: 'Two changes from yesterday’s review; the risk note now opens the section.',
+        from: { name: 'Li Na', email: 'li.na@example.com' },
+        hasAttachments: false,
+        isRead: true,
+        bodyType: 'Text',
+        body: 'Two changes from yesterday’s review; the risk note now opens the section.',
+      },
+      {
+        subject: 'Annual health check booking is open',
+        preview: 'Book before the 15th and pick a slot in the clinic mini-app…',
+        from: { name: 'People Ops', email: 'hr@example.com' },
+        hasAttachments: false,
+        isRead: true,
+        bodyType: 'Text',
+        body: 'Book before December 15 and pick a slot in the clinic mini-app.',
+      },
+      {
+        subject: 'New starter checklist for Monday',
+        preview: 'Three new colleagues join on Monday; please prepare accounts and laptops…',
+        from: { name: 'People Ops', email: 'hr@example.com' },
+        hasAttachments: false,
+        isRead: true,
+        bodyType: 'Text',
+        body: 'Three new colleagues join on Monday; please prepare accounts and laptops.',
+      },
+      {
+        subject: 'Weekly ops review moved to Thursday',
+        preview: 'Thursday 15:00 in meeting room B; topics: release windows and alert noise…',
+        from: { name: 'Wang Lei', email: 'wang.lei@example.com' },
+        hasAttachments: false,
+        isRead: true,
+        bodyType: 'Text',
+        body: 'Thursday 15:00 in meeting room B; topics: release windows and alert noise.',
+      },
+      {
+        subject: 'Invoice INV-2048 approved',
+        preview: 'The supplier invoice is approved; finance will pay it this week…',
+        from: { name: 'Finance', email: 'finance@example.com' },
+        hasAttachments: false,
+        isRead: true,
+        bodyType: 'Text',
+        body: 'The supplier invoice is approved; finance will pay it this week.',
+      },
+      {
+        subject: 'Design review: mailbox empty and error states',
+        preview: 'Please review the copy for empty lists, load failures and attachment failures…',
+        from: { name: 'Chen Yu', email: 'chen.yu@example.com' },
+        hasAttachments: false,
+        isRead: true,
+        bodyType: 'Text',
+        body: 'Please review the copy for empty lists, load failures and attachment failures.',
+      },
+      {
+        subject: 'Quarterly access review',
+        preview: 'Please confirm mailbox and shared-folder access for your team by Friday…',
+        from: { name: 'Security', email: 'security@example.com' },
+        hasAttachments: false,
+        isRead: true,
+        bodyType: 'Text',
+        body: 'Please confirm mailbox and shared-folder access for your team by Friday.',
+      },
+      {
+        subject: 'Lunch & learn: EWS migration notes',
+        preview: 'Next Wednesday at noon: notes from the EWS and NTLM migration…',
+        from: { name: 'Platform', email: 'platform@example.com' },
+        hasAttachments: false,
+        isRead: true,
+        bodyType: 'Text',
+        body: 'Next Wednesday at noon: notes from the EWS and NTLM migration.',
+      },
+      {
+        subject: 'Your expense report is ready',
+        preview: 'This month’s travel report is ready; check the totals and submit it…',
+        from: { name: 'Finance', email: 'finance@example.com' },
+        hasAttachments: false,
+        isRead: true,
+        bodyType: 'Text',
+        body: 'This month’s travel report is ready; check the totals and submit it.',
+      },
+      {
+        subject: 'Office network maintenance on Saturday',
+        preview: 'Saturday 09:00–12:00; VPN may briefly drop during the upgrade…',
+        from: { name: 'IT', email: 'it@example.com' },
+        hasAttachments: false,
+        isRead: true,
+        bodyType: 'Text',
+        body: 'Saturday 09:00–12:00; VPN may briefly drop during the upgrade.',
+      },
+    ];
+  }
+
+  let demoCache = null;
+  function demoMessages() {
+    if (demoCache) return demoCache;
+    const seed = demoSeed();
+    demoCache = Array.from({ length: 47 }, (_, index) => {
+      const item = seed[index % seed.length];
+      return {
+        ...item,
+        id: `demo-${index + 1}`,
+        subject: index < seed.length ? item.subject : `${item.subject} (${index + 1})`,
+        receivedAt: new Date(Date.now() - index * 3600e3).toISOString(),
+        isRead: index < 2 ? false : item.isRead,
+      };
+    });
+    return demoCache;
+  }
+
+  function demoMatches(item) {
+    const query = state.query.toLowerCase();
+    if (query && !`${item.subject} ${item.from?.name || ''} ${item.from?.email || ''}`.toLowerCase().includes(query)) return false;
+    if (state.filter === 'unread' && item.isRead) return false;
+    if (state.filter === 'attach' && !item.hasAttachments) return false;
+    return true;
+  }
+
+  // ── Setup / onboarding ───────────────────────────────────────────────────
+  function renderSetupCopy() {
+    $('#setup-title').textContent = state.setupAccount?.configured ? t('setup.editTitle') : t('setup.connectTitle');
+    $('#setup-lead').textContent = t('setup.lead');
+    $('#s-password-hint').textContent = state.setupAccount?.configured ? t('setup.keepPassword') : '';
+  }
+
+  function showSetup(account) {
+    state.setupAccount = account || {};
+    $('#setup').hidden = false;
+    $('#mail-app').hidden = true;
+    $('#s-email').value = account?.email || '';
+    $('#s-endpoint').value = account?.endpoint || '';
+    $('#s-domain').value = account?.domain || '';
+    $('#s-username').value = account?.username || '';
+    $('#s-password').value = '';
+    $('#s-insecure').checked = Boolean(account?.insecureTls);
+    $('#s-reset').hidden = !account?.configured;
+    renderSetupCopy();
+    setupStatus('');
+    ($('#s-email').value ? $('#s-username') : $('#s-email')).focus();
+  }
+
+  function hideSetup() {
+    $('#setup').hidden = true;
+    $('#mail-app').hidden = false;
+  }
+
+  function setupStatus(message, kind) {
+    const node = $('#setup-status');
+    node.textContent = message || '';
+    node.className = `setupstatus${kind ? ` ${kind}` : ''}`;
+  }
+
+  function setupPayload() {
+    return {
+      email: $('#s-email').value.trim(),
+      endpoint: $('#s-endpoint').value.trim(),
+      domain: $('#s-domain').value.trim(),
+      username: $('#s-username').value.trim(),
+      password: $('#s-password').value,
+      insecureTls: $('#s-insecure').checked,
+    };
+  }
+
+  async function runSetupTest() {
+    const payload = setupPayload();
+    if (!payload.endpoint || !payload.username || (!payload.password && !state.account?.configured)) {
+      setupStatus(t('setup.needFieldsTest'), 'error');
+      return;
+    }
+    if (!/^https:\/\//i.test(payload.endpoint)) {
+      setupStatus(t('setup.needHttps'), 'error');
+      return;
+    }
+    const button = $('#s-test');
+    button.disabled = true;
+    setupStatus(t('setup.testing'));
+    try {
+      const result = await api('setup/test', { method: 'POST', body: JSON.stringify(payload) });
+      setupStatus(
+        t('setup.testOk', {
+          folder: result.folder.displayName,
+          total: result.folder.totalCount,
+          unread: result.folder.unreadCount,
+        }),
+        'ok',
+      );
+    } catch (error) {
+      setupStatus(t('setup.testFailed', { message: localizeError(error) }), 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function saveSetup() {
+    const payload = setupPayload();
+    if (!payload.endpoint || !payload.username || !payload.domain) {
+      setupStatus(t('setup.needFieldsSave'), 'error');
+      return;
+    }
+    if (!/^https:\/\//i.test(payload.endpoint)) {
+      setupStatus(t('setup.needHttps'), 'error');
+      return;
+    }
+    if (!payload.password && !state.account?.configured) {
+      setupStatus(t('setup.needPassword'), 'error');
+      return;
+    }
+    const button = $('#s-save');
+    button.disabled = true;
+    setupStatus(t('setup.saving'));
+    try {
+      const saved = await api('setup/save', { method: 'POST', body: JSON.stringify(payload) });
+      state.account = saved.account;
+      hideSetup();
+      toast(t('setup.saved'));
+      await loadStatus();
+      await loadList();
+    } catch (error) {
+      setupStatus(t('setup.saveFailed', { message: localizeError(error) }), 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function resetSetup() {
+    const confirmed = await openDialog({
+      title: t('setup.clearConfirm'),
+      body: t('setup.clearBody'),
+      confirm: t('setup.clear'),
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await api('setup/reset', { method: 'POST', body: '{}' });
+      state.account = null;
+      state.status = null;
+      state.items = [];
+      state.total = 0;
+      state.unread = 0;
+      state.message = null;
+      showSetup({});
+      toast(t('setup.cleared'));
+    } catch (error) {
+      setupStatus(t('setup.clearFailed', { message: localizeError(error) }), 'error');
+    }
+  }
+
+  $('#s-test').addEventListener('click', runSetupTest);
+  $('#s-save').addEventListener('click', (event) => {
+    event.preventDefault();
+    saveSetup();
+  });
+  $('#s-reset').addEventListener('click', resetSetup);
+  $('#setup-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveSetup();
+  });
+  $('#open-settings').addEventListener('click', () => {
+    showSetup(state.account || {});
+  });
+  $('#setup-form').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target.tagName === 'INPUT') {
+      event.preventDefault();
+      saveSetup();
+    }
+  });
+
+  // ---- Host messages and language switch -----------------------------------
+  window.addEventListener('message', (event) => {
+    if (event.origin !== location.origin) return;
+    const data = event.data;
+    if (!data || data.source !== 'dsh-exchange-mail-host') return;
+    if (data.theme === 'dark' || data.theme === 'light') {
+      document.documentElement.dataset.themeLocked = '1';
+      setTheme(data.theme);
+    }
+    if (data.lang && i18n.normalizeLang(data.lang) !== i18n.getLang()) {
+      i18n.setLang(data.lang);
+      document.title = t('app.title');
+      renderAccount(state.status || { account: state.account || {}, connected: state.connected, unreadCount: state.unread, syncedAt: state.syncedAt });
+      renderSetupCopy();
+      if (state.message) renderReader(state.message);
+      if (demo) {
+        demoCache = null;
+        state.items = [];
+        state.total = 0;
+        state.selectedId = '';
+        state.message = null;
+        $('#reader').classList.add('empty-reader');
+        $('#reader').replaceChildren(el('div', 'reader-empty', t('reader.selectTitle')));
+        loadList();
+      } else {
+        renderList();
+      }
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !$('#composer').hidden) {
+      closeComposer();
+      return;
+    }
+    if (event.key === '/' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA' && !document.activeElement?.isContentEditable) {
+      if (!$('#dialog').hidden) return;
+      event.preventDefault();
+      $('#search').focus();
+    }
+  });
+
+  // ── Boot ─────────────────────────────────────────────────────────────────
+  (async () => {
+    if (demo) {
+      hideSetup();
+      await loadStatus();
+      await loadList();
+      const open = params.get('open');
+      if (open) await selectMessage(open);
+      return;
+    }
+    try {
+      const setup = await api('setup');
+      state.account = setup.account;
+      if (!setup.account?.configured) {
+        showSetup(setup.account);
+        return;
+      }
+      hideSetup();
+    } catch {
+      showSetup({});
+      return;
+    }
+    await loadStatus();
+    await loadList();
+    const open = params.get('open');
+    if (open) await selectMessage(open);
+  })();
+})();

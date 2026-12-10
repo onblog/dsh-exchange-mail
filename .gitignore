@@ -1,0 +1,12 @@
+node_modules/
+.DS_Store
+*.log
+coverage/
+tmp/
+*.tgz
+.idea/
+*.iml
+.env
+.env.*
+*.pem
+*.key
