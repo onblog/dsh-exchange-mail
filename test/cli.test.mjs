@@ -4,12 +4,14 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../scripts/mail.mjs', import.meta.url));
+const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const home = await mkdtemp(join(tmpdir(), 'dsh-exchange-mail-cli-'));
 
 after(async () => {
@@ -37,7 +39,7 @@ function run(args, extraEnv = {}, options = {}) {
 test('--version prints the manifest version', () => {
   const result = run(['--version']);
   assert.equal(result.status, 0);
-  assert.match(result.stdout, /^dsh-exchange-mail 0\.1\.0/m);
+  assert.equal(result.stdout.trim(), `dsh-exchange-mail ${manifest.version}`);
 });
 
 test('--help follows --lang', () => {

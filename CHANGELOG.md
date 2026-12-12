@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Open messages in a full-width reader on narrow screens, with a back button; below 1024 px the list and reader switch views instead of hiding the reader.
+
 ## 0.1.0
 
 First public release.
