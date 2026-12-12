@@ -8,7 +8,7 @@
 
 🇨🇳 中文 · 🇺🇸 <a href="README.md">English</a>
 
-`dsh-exchange-mail` 0.1.0 · DSH `>=0.2.0-rc.2 <0.3.0` · macOS / Linux / Windows · AGPL-3.0-only
+`dsh-exchange-mail` 0.1.1 · DSH `>=0.2.0-rc.2 <0.3.0` · macOS / Linux / Windows · AGPL-3.0-only
 
 <img src="https://raw.githubusercontent.com/onblog/dsh-exchange-mail/main/docs/images/mailbox-zh.png" alt="Exchange 邮箱面板：文件夹、邮件列表与阅读区" width="960">
 
