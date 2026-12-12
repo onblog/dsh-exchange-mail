@@ -445,6 +445,20 @@
       t('reader.quoteTime', { time: formatDateTime(message.receivedAt) });
   }
 
+  function showReader() {
+    $('.workspace').classList.add('reading');
+  }
+
+  function showList() {
+    $('.workspace').classList.remove('reading');
+  }
+
+  function resetReader(message = t('reader.selectTitle')) {
+    const reader = $('#reader');
+    reader.classList.add('empty-reader');
+    reader.replaceChildren(el('div', 'reader-empty', message));
+  }
+
   function renderReader(message) {
     state.message = message;
     const reader = $('#reader');
@@ -453,7 +467,19 @@
 
     const head = el('header', 'readerhead');
     const top = el('div', 'rhead-top');
-    top.append(el('h2', '', message.subject || t('list.noSubject')));
+    const back = el('button', 'iconbtn reader-back');
+    back.type = 'button';
+    back.title = t('reader.back');
+    back.setAttribute('aria-label', t('reader.back'));
+    back.append(icon('i-back'));
+    back.addEventListener('click', () => {
+      state.selectedId = '';
+      state.message = null;
+      showList();
+      renderList();
+      resetReader();
+    });
+    top.append(back, el('h2', '', message.subject || t('list.noSubject')));
     const acts = el('div', 'acts');
     const reply = el('button', 'iconbtn');
     reply.type = 'button';
@@ -685,6 +711,7 @@
         ? demoMessages().find((item) => item.id === id) || demoMessages()[0]
         : await api(`message?id=${encodeURIComponent(id)}`);
       renderReader(message);
+      showReader();
       const item = state.items.find((entry) => entry.id === id);
       if (item && !item.isRead) {
         item.isRead = true;
@@ -722,9 +749,9 @@
       state.total = Math.max(0, state.total - 1);
       state.selectedId = '';
       state.message = null;
+      showList();
       renderList();
-      $('#reader').classList.add('empty-reader');
-      $('#reader').replaceChildren(el('div', 'reader-empty', hard ? t('toast.deletedHard') : t('toast.deleted')));
+      resetReader(hard ? t('toast.deletedHard') : t('toast.deleted'));
       toast(hard ? t('toast.deletedHard') : t('toast.deleted'));
     } catch (error) {
       button.disabled = false;
@@ -904,8 +931,8 @@
       state.message = null;
       state.query = '';
       $('#search').value = '';
-      $('#reader').classList.add('empty-reader');
-      $('#reader').replaceChildren(el('div', 'reader-empty', t('reader.selectTitle')));
+      showList();
+      resetReader();
       loadList();
     });
   });
@@ -916,6 +943,9 @@
       document.querySelectorAll('[data-filter]').forEach((node) => node.classList.toggle('on', node === button));
       state.filter = button.dataset.filter;
       state.selectedId = '';
+      state.message = null;
+      showList();
+      resetReader();
       loadList();
     });
   });
@@ -928,6 +958,10 @@
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       state.query = value;
+      state.selectedId = '';
+      state.message = null;
+      showList();
+      resetReader();
       loadList();
     }, 350);
   });
@@ -1384,8 +1418,8 @@
         state.total = 0;
         state.selectedId = '';
         state.message = null;
-        $('#reader').classList.add('empty-reader');
-        $('#reader').replaceChildren(el('div', 'reader-empty', t('reader.selectTitle')));
+        showList();
+        resetReader();
         loadList();
       } else {
         renderList();

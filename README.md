@@ -33,6 +33,7 @@ Pure Node: NTLMv2 (`lib/ntlm.js` + `lib/md4.js`) and SOAP (`lib/ews.js`) are imp
 - **Agent CLI**: `scripts/mail.mjs` with `setup / config / status / list / read / send / download / mark / delete`, all supporting `--json`.
 - **Bilingual UI**: the sidebar label and the whole panel follow the Host language (Chinese / English); the CLI follows `--lang` or `LANG`.
 - **Theme follows the Host**: no manual light/dark switch.
+- **Mobile layout**: below 1024 px the list and reader switch views; selecting a message opens a full-width reader with a back button.
 - **Star shortcut**: a star in the header opens a short dialog and links to the GitHub project page.
 
 ## Requirements

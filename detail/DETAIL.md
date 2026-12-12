@@ -23,6 +23,7 @@ The same account can be created from the CLI with `mail.mjs setup --password-std
 - **Delete**: moves the message to Deleted Items; deleting from that folder is permanent. Both use the panel's own confirmation dialog.
 - **Unread badge**: exact server count; opening a message decrements it immediately and reconciles two seconds later.
 - **Bilingual**: the sidebar label and the whole panel follow the Host language (Chinese / English).
+- **Mobile**: below 1024 px the list and reader become two views; selecting a message opens a full-width reader with a back button.
 
 ## Keyboard
 

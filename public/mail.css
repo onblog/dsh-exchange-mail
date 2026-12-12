@@ -99,6 +99,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;strok
 .reader{display:flex;flex-direction:column;min-width:0;background:var(--surface)}
 .readerhead{padding:16px 24px 13px;border-bottom:1px solid var(--line)}
 .rhead-top{display:flex;align-items:flex-start;gap:12px}
+.reader-back{display:none}
 .rhead-top h2{font-size:17px;font-weight:650;letter-spacing:-.2px;margin:0;line-height:1.45}
 .rhead-top .acts{margin-left:auto;display:flex;gap:6px;flex-shrink:0}
 .people{display:flex;align-items:center;gap:9px;margin-top:11px}
@@ -159,7 +160,7 @@ textarea.input{min-height:230px;resize:vertical;line-height:1.9;font-size:13px}
 
 /* ── 响应式 ──────────────────────────────── */
 @media(max-width:1180px){.workspace{grid-template-columns:168px 300px minmax(0,1fr)}.accountbox .kv:nth-child(n+3){display:none}}
-@media(max-width:1024px){.workspace{grid-template-columns:158px minmax(0,1fr)}.reader{display:none}}
+@media(max-width:1024px){.workspace{grid-template-columns:158px minmax(0,1fr)}.reader{display:none}.reader-back{display:inline-flex}.workspace.reading{grid-template-columns:minmax(0,1fr)}.workspace.reading .folders,.workspace.reading .listpane{display:none}.workspace.reading .reader{display:flex}}
 @media(max-width:860px){.topbar{flex-wrap:wrap;padding:14px 16px}.search{order:3;width:100%}}
 @media(max-width:720px){.workspace{grid-template-columns:1fr}.folders{display:none}body{padding-top:0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

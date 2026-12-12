@@ -33,6 +33,7 @@
 - **Agent CLI**：`scripts/mail.mjs`，`setup / config / status / list / read / send / download / mark / delete` 全部支持 `--json`。
 - **中英双语**：侧栏名称与整个面板跟随宿主语言；CLI 跟随 `--lang` 或 `LANG`。
 - **主题跟随宿主**：不提供手动明暗切换。
+- **移动端布局**：窄于 1024 px 时列表与阅读区切换；点开邮件进入全宽阅读页，左上角可返回列表。
 - **Star 快捷入口**：顶栏五角星打开一句简短说明，确认后跳转 GitHub 项目主页。
 
 ## 环境要求
