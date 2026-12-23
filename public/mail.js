@@ -71,9 +71,11 @@
 
   // ---- Theme ---------------------------------------------------------------
   // The Host passes the theme through the iframe URL and postMessage; the OS is
-  // only a fallback when the panel is opened directly (demo mode).
+  // only a fallback when the panel is opened directly (demo mode). Host tokens
+  // are mirrored too because CSS variables do not cross iframe documents.
   function setTheme(theme) {
     document.documentElement.dataset.theme = theme;
+    window.DshHostTheme?.sync();
   }
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
   const initialTheme = params.get('theme');

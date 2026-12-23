@@ -8,7 +8,7 @@
 
 🇨🇳 中文 · 🇺🇸 <a href="README.md">English</a>
 
-`dsh-exchange-mail` 0.2.7 · DSH `^0.3.0-rc.4` · macOS / Linux / Windows · AGPL-3.0-only
+`dsh-exchange-mail` 0.2.8 · DSH `^0.3.0-rc.4` · macOS / Linux / Windows · AGPL-3.0-only
 
 <img src="https://raw.githubusercontent.com/onblog/dsh-exchange-mail/main/docs/images/mailbox-zh.png" alt="邮箱面板：账号切换、文件夹、邮件列表与阅读区" width="960">
 
@@ -35,7 +35,7 @@
 - **初始化向导**：选择服务商，填写邮箱与密码 / 授权码，确认服务器端口（或 EWS 地址、域名、用户名），先测试再保存。编辑时密码留空表示沿用旧密码。
 - **Agent CLI**：`scripts/mail.mjs` 支持 `accounts / use / setup / config / status / list / read / send / download / mark / delete`，全部支持 `--json`。
 - **中英双语**：面板跟随宿主语言；CLI 跟随 `--lang` 或 `LANG`。
-- **主题与移动端**：跟随宿主明暗主题；窄屏下列表与阅读区切换显示。
+- **主题与移动端**：复用宿主当前的背景、表面、边框、文字与链接 token；窄屏下列表与阅读区切换显示。
 - **不重复加载页面**：在 DSH 各面板之间切换时邮箱页面保持加载；切回来仍保留账号、文件夹、搜索、选中邮件、滚动位置和未写完的邮件。
 - **列表和正文打开更快**：列表与正文解析结果同时缓存在内存和 `~/.dsh-exchange-mail/cache` 的加密磁盘缓存中，DSH 重启后热缓存仍在。IMAP 连接按账号复用，不再每次查询状态、列表或读信都重新建连、认证。刷新按钮会跳过列表缓存。
 - **Star 快捷入口**：顶栏五角星打开一句简短说明，确认后跳转 GitHub 项目主页。
@@ -230,6 +230,7 @@ public/
   index.html     邮箱面板（账号下拉、服务商选择、初始化向导）
   mail.css       设计 token 与布局
   i18n.js        中英文面板字典
+  host-theme.js  将宿主 --dsw-* 主题 token 同步进 iframe
   mail.js        面板运行时
 locale/          插件元数据（标题、描述、详情路径）
 detail/          插件详情文档（中英）

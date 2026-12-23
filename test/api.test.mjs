@@ -77,6 +77,10 @@ test('panel HTML is served with a restrictive CSP and the mount point redirects'
   assert.match(panel.headers['content-security-policy'], /frame-ancestors 'self'/);
   assert.equal(panel.headers['cache-control'], 'no-store');
 
+  const hostTheme = await call('GET', '/dsh-exchange-mail/panel/host-theme.js');
+  assert.equal(hostTheme.statusCode, 200);
+  assert.match(hostTheme.headers['content-type'], /text\/javascript/);
+
   const redirect = await call('GET', '/dsh-exchange-mail');
   assert.equal(redirect.statusCode, 302);
   assert.equal(redirect.headers.location, '/dsh-exchange-mail/panel/');

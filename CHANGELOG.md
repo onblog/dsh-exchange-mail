@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+
+- Use the active DSH theme tokens for the mailbox background, surfaces, borders, text and link colors. A same-origin bridge mirrors the Host tokens into the iframe and follows live theme/token changes; standalone pages keep their own fallbacks.
+
 ## 0.2.7
 
 - Support DeepSeek Harness `^0.3.0-rc.4`: register WebServer auth policies directly (`required` for `/api/*`, `anonymous` for the panel and static assets) instead of the removed `connection.requestRejection` hook.
