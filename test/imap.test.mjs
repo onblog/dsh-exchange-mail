@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createImapClient, decodeMessageId, encodeMessageId, hasAttachments, mapMailError, resolveFolders } from '../lib/imap.js';
+import { createImapClient, decodeMessageId, encodeMessageId, hasAttachments, listMessages, mapMailError, resolveCustomFolders, resolveFolders } from '../lib/imap.js';
 import { MailError } from '../lib/errors.js';
 
 test('message ids round-trip and reject unknown shapes', () => {
@@ -59,6 +59,33 @@ test('special-use flags and provider folder names both resolve', () => {
   assert.equal(netease.sentitems, '已发送');
   assert.equal(netease.drafts, '草稿箱');
   assert.equal(netease.deleteditems, '已删除');
+});
+
+test('custom inbox child folders become stable message-id folders, while special or non-selectable folders stay out', async () => {
+  const folders = resolveCustomFolders([
+    { path: 'INBOX', name: 'INBOX', parentPath: '', delimiter: '/', flags: new Set(), specialUse: '\\Inbox' },
+    { path: 'INBOX/客户', name: '客户', parentPath: 'INBOX', delimiter: '/', flags: new Set(['\\HasNoChildren']) },
+    { path: 'INBOX/回款/2026', name: '2026', parentPath: 'INBOX/回款', delimiter: '/' },
+    { path: 'INBOX/Archive', name: 'Archive', parentPath: 'INBOX', delimiter: '/', flags: new Set(['\\Archive']) },
+    { path: 'INBOX/Locked', name: 'Locked', parentPath: 'INBOX', delimiter: '/', flags: new Set(['\\Noselect']) },
+    { path: 'Sent', name: 'Sent', parentPath: '', delimiter: '/', flags: new Set(), specialUse: '\\Sent' },
+  ]);
+  assert.deepEqual(folders.map((folder) => folder.name), ['客户']);
+  assert.equal(folders[0].path, 'INBOX/客户');
+  assert.match(folders[0].key, /^imapfolder:/);
+
+  const id = encodeMessageId({ accountId: 'a1', folder: folders[0].key, uid: 42, uidValidity: '170' });
+  assert.deepEqual(decodeMessageId(id), {
+    accountId: 'a1',
+    folder: folders[0].key,
+    uid: 42,
+    uidValidity: '170',
+  });
+
+  await assert.rejects(
+    () => listMessages({ id: 'a1' }, { folder: 'outbox' }),
+    (error) => error instanceof MailError && error.code === 'FOLDER_NOT_FOUND',
+  );
 });
 
 test('mail errors keep their protocol code and classify common network failures', () => {

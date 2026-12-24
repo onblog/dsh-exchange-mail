@@ -8,7 +8,7 @@
 
 🇨🇳 <a href="README.zh-CN.md">中文</a> · 🇺🇸 English
 
-`dsh-exchange-mail` 0.2.8 · DSH `^0.3.0-rc.4` · macOS / Linux / Windows · AGPL-3.0-only
+`dsh-exchange-mail` 0.2.9 · DSH `^0.3.0-rc.4` · macOS / Linux / Windows · AGPL-3.0-only
 
 <img src="https://raw.githubusercontent.com/onblog/dsh-exchange-mail/main/docs/images/mailbox-en.png" alt="Mailbox panel with account switcher, folders, message list and reader" width="960">
 
@@ -25,7 +25,7 @@ The package name is kept as `dsh-exchange-mail` for compatibility with existing 
 - **Exchange/EWS + IMAP/SMTP**: Exchange uses EWS with NTLMv2 (in-tree, no Python); every other provider uses one IMAP/SMTP core path.
 - **Provider presets**: Gmail, QQ / Foxmail, 163, 126, Yeah, Outlook, iCloud, Yahoo, Exchange (EWS) and custom IMAP/SMTP. Presets only supply server hostnames and ports.
 - **Mailbox switcher**: Inbox, search, reader, attachments, unread badge and sending all use the active account only. No aggregation.
-- **Folders**: Inbox, Sent, Drafts and Deleted. IMAP uses special-use flags with common folder names as a fallback; EWS uses Exchange distinguished folders.
+- **Folders**: Inbox, Sent, Drafts and Deleted, plus selectable custom child folders under Inbox shown directly below Inbox at the same level. Opening one lists and searches its own mail. IMAP uses special-use flags with common folder names as a fallback; EWS uses Exchange distinguished folders and `FindFolder` for Inbox children.
 - **Server-side search and filters**: subject/sender search plus unread and attachment filters. The IMAP attachment filter reads BODYSTRUCTURE.
 - **Reader**: scripts, styles, SVG/MathML, forms, media, event attributes and `javascript:` links are stripped, then the body is typeset by the panel for light and dark themes. Inline `cid:` images resolve through the attachment route; remote images load automatically; broken images become a short placeholder.
 - **Attachments**: one click downloads with a live percentage and a saved state; retry on failure.
@@ -187,7 +187,8 @@ All routes live under `/dsh-exchange-mail` on the Host port. The Host WebServer 
 | `POST /dsh-exchange-mail/api/accounts/select` | Switch the active account |
 | `GET /dsh-exchange-mail/api/status` | Active account connection state and inbox counters |
 | `GET /dsh-exchange-mail/api/unread?refresh=1` | Sidebar unread count for the active account; cached 45 seconds |
-| `GET /dsh-exchange-mail/api/messages?folder=&offset=&limit=&q=&filter=` | List messages |
+| `GET /dsh-exchange-mail/api/folders?refresh=1` | Custom Inbox child folders with keys for message loading |
+| `GET /dsh-exchange-mail/api/messages?folder=&offset=&limit=&q=&filter=` | List messages (built-in folder name or custom folder key) |
 | `GET /dsh-exchange-mail/api/message?id=` | Read one message |
 | `POST /dsh-exchange-mail/api/read` | `{ id, read }` |
 | `POST /dsh-exchange-mail/api/delete` | `{ id, hard }` |
@@ -274,8 +275,8 @@ If you change the package name, update three places together: `name` in `package
 - Cross-account aggregation or a combined unread total.
 - Calendar, shared mailboxes and delegate access.
 - OAuth2 / Modern Auth.
-- IMAP folder management or custom folder mapping; the IMAP/SMTP login username is always the email address.
-- Search across body text or arbitrary Exchange folders.
+- IMAP folder creation, rename, move or delete; the IMAP/SMTP login username is always the email address.
+- Search across body text.
 - A proxy setting for EWS/IMAP/SMTP.
 
 ## Third-party components

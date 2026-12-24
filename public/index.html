@@ -11,6 +11,7 @@
   <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></symbol>
   <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h4l2 3h6l2-3h4"/><path d="M5 5h14l2 8v6H3v-6Z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
   <symbol id="i-sent" viewBox="0 0 24 24"><path d="m21 3-6 18-4-8-8-4Z"/><path d="m11 13 5-5"/></symbol>
   <symbol id="i-draft" viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l1-6L16 3l5 5-11 11Z"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/></symbol>
@@ -68,6 +69,7 @@
     <aside class="folders">
       <div class="label" data-i18n="folders.label">邮箱</div>
       <button type="button" class="navitem on" data-folder="inbox" aria-current="page"><svg><use href="#i-inbox"/></svg><span data-i18n="folders.inbox">收件箱</span><span class="unreadbar" id="unread-badge" hidden></span></button>
+      <div id="custom-folders" class="custom-folders" hidden></div>
       <button type="button" class="navitem" data-folder="sentitems"><svg><use href="#i-sent"/></svg><span data-i18n="folders.sent">已发送</span></button>
       <button type="button" class="navitem" data-folder="drafts"><svg><use href="#i-draft"/></svg><span data-i18n="folders.drafts">草稿</span></button>
       <button type="button" class="navitem" data-folder="deleteditems"><svg><use href="#i-trash"/></svg><span data-i18n="folders.deleted">已删除</span></button>

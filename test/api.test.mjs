@@ -13,6 +13,7 @@ const home = await mkdtemp(join(tmpdir(), 'dsh-exchange-mail-api-'));
 process.env.EXCHANGE_MAIL_HOME = home;
 
 const calls = [];
+const CUSTOM_FOLDER = `imapfolder:${Buffer.from('INBOX/客户').toString('base64url')}`;
 const fakeMail = {
   async verifyAccount(account) {
     calls.push(['verify', account.email]);
@@ -31,6 +32,10 @@ const fakeMail = {
       limit: params.limit,
       folder: params.folder,
     };
+  },
+  async listFolders(account, options) {
+    calls.push(['folders', account.email, Boolean(options?.refresh)]);
+    return [{ key: CUSTOM_FOLDER, name: '客户', path: 'INBOX/客户' }];
   },
   async getMessage(account, id, options) {
     calls.push(['read', account.email, id, options.inlineImages]);
@@ -192,6 +197,24 @@ test('messages, reading, sending and attachments all use the active account', as
   assert.equal(attachment.statusCode, 200);
   assert.equal(attachment.headers['content-type'], 'text/plain');
   assert.equal(attachment.body, 'hello');
+});
+
+test('folders endpoint lists custom folders and messages accept their folder key', async () => {
+  const folders = await call('GET', '/dsh-exchange-mail/api/folders');
+  assert.equal(folders.statusCode, 200);
+  assert.deepEqual(json(folders.body), {
+    folders: [{ key: CUSTOM_FOLDER, name: '客户', path: 'INBOX/客户' }],
+  });
+  const folderCall = calls.findLast((entry) => entry[0] === 'folders');
+  assert.deepEqual(folderCall, ['folders', 'alice@gmail.com', false]);
+
+  const list = await call('GET', `/dsh-exchange-mail/api/messages?folder=${encodeURIComponent(CUSTOM_FOLDER)}`);
+  assert.equal(list.statusCode, 200);
+  assert.equal(json(list.body).folder, CUSTOM_FOLDER);
+  assert.equal(calls.findLast((entry) => entry[0] === 'list')[2].folder, CUSTOM_FOLDER);
+
+  await call('GET', '/dsh-exchange-mail/api/folders?refresh=1');
+  assert.equal(calls.findLast((entry) => entry[0] === 'folders')[2], true);
 });
 
 test('invalid input is rejected and deleting an account falls back to another', async () => {

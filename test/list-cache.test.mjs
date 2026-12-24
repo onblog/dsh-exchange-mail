@@ -155,3 +155,24 @@ test('a changed mailbox count invalidates the list cache immediately', async () 
   assert.equal(after.statusCode, 200);
   assert.equal(listCalls, 2, 'a new inbox count must bypass the stale list');
 });
+
+test('inbox count changes do not evict a cached custom folder list', async () => {
+  listCalls = 0;
+  statusState = { unreadCount: 0, totalCount: 1 };
+  const fresh = createApiHandler({ prefix: '/dsh-exchange-mail', mail: fakeMail });
+  const fetch = async (url) => {
+    const response = fakeResponse();
+    await fresh(fakeRequest('GET', url), response);
+    return response;
+  };
+  const folder = `imapfolder:${Buffer.from('INBOX/客户').toString('base64url')}`;
+  const url = `/dsh-exchange-mail/api/messages?folder=${encodeURIComponent(folder)}`;
+  await fetch('/dsh-exchange-mail/api/status');
+  await fetch(url);
+  assert.equal(listCalls, 1);
+
+  statusState = { unreadCount: 2, totalCount: 3 };
+  await fetch('/dsh-exchange-mail/api/status');
+  await fetch(url);
+  assert.equal(listCalls, 1, 'a custom folder keeps its own cached list when the inbox count changes');
+});

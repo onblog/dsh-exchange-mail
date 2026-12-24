@@ -25,6 +25,7 @@
 
   const state = {
     folder: 'inbox',
+    folders: [],
     filter: 'all',
     query: '',
     items: [],
@@ -1035,24 +1036,48 @@
   });
 
   // ---- Navigation ----------------------------------------------------------
-  document.querySelectorAll('[data-folder]').forEach((button) => {
-    button.addEventListener('click', () => {
-      document.querySelectorAll('[data-folder]').forEach((node) => {
-        node.classList.toggle('on', node === button);
-        if (node === button) node.setAttribute('aria-current', 'page');
-        else node.removeAttribute('aria-current');
-      });
-      state.folder = button.dataset.folder;
-      state.items = [];
-      state.selectedId = '';
-      state.message = null;
-      state.query = '';
-      $('#search').value = '';
-      clearTimeout(searchTimer);
-      showList();
-      resetReader();
-      loadList();
+  function renderCustomFolders(folders) {
+    state.folders = Array.isArray(folders) ? folders : [];
+    const box = $('#custom-folders');
+    if (!box) return;
+    box.replaceChildren();
+    for (const folder of state.folders) {
+      if (!folder || !folder.key || !folder.name) continue;
+      const button = el('button', 'navitem');
+      button.type = 'button';
+      button.dataset.folder = folder.key;
+      button.title = folder.path || folder.name;
+      if (state.folder === folder.key) {
+        button.classList.add('on');
+        button.setAttribute('aria-current', 'page');
+      }
+      button.append(icon('i-folder'), el('span', 'foldername', folder.name));
+      button.addEventListener('click', () => activateFolder(button));
+      box.append(button);
+    }
+    box.hidden = box.childElementCount === 0;
+  }
+
+  function activateFolder(button) {
+    document.querySelectorAll('[data-folder]').forEach((node) => {
+      node.classList.toggle('on', node === button);
+      if (node === button) node.setAttribute('aria-current', 'page');
+      else node.removeAttribute('aria-current');
     });
+    state.folder = button.dataset.folder;
+    state.items = [];
+    state.selectedId = '';
+    state.message = null;
+    state.query = '';
+    $('#search').value = '';
+    clearTimeout(searchTimer);
+    showList();
+    resetReader();
+    loadList();
+  }
+
+  document.querySelectorAll('[data-folder]').forEach((button) => {
+    button.addEventListener('click', () => activateFolder(button));
   });
 
   document.querySelectorAll('[data-filter]').forEach((button) => {
@@ -1140,6 +1165,22 @@
     }
   }
 
+  async function loadFolders({ refresh = false } = {}) {
+    if (demo) {
+      renderCustomFolders(DEMO_CUSTOM_FOLDERS);
+      return;
+    }
+    const epoch = state.epoch;
+    try {
+      const result = await api(`folders${refresh ? '?refresh=1' : ''}`);
+      if (epoch !== state.epoch) return;
+      renderCustomFolders(result.folders || []);
+    } catch {
+      // Folder discovery is additive: a provider that cannot list children
+      // must not stop Inbox, Sent, Drafts or Deleted from loading.
+    }
+  }
+
   async function reloadMailbox({ force = false } = {}) {
     const seq = ++state.reloadSeq;
     const epoch = state.epoch;
@@ -1150,6 +1191,8 @@
       setListError(result.error);
       return false;
     }
+    await loadFolders({ refresh: force });
+    if (epoch !== state.epoch || seq !== state.reloadSeq) return false;
     return await loadList({ force });
   }
 
@@ -1419,6 +1462,11 @@
       },
     ];
   }
+
+  const DEMO_CUSTOM_FOLDERS = [
+    { key: 'demo-folder-projects', name: 'Projects', path: 'INBOX/Projects' },
+    { key: 'demo-folder-receipts', name: 'Receipts', path: 'INBOX/Receipts' },
+  ];
 
   let demoCache = null;
   function demoMessages() {
@@ -1712,6 +1760,8 @@
     state.listError = null;
     clearTimeout(searchTimer);
     state.folder = 'inbox';
+    state.folders = [];
+    renderCustomFolders([]);
     state.filter = 'all';
     state.query = '';
     state.items = [];

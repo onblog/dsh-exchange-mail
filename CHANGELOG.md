@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.9
+
+- List selectable custom Inbox child folders directly below Inbox at the same level, without changing the four built-in folders. `GET /api/folders` discovers them through EWS `FindFolder` or IMAP `LIST`, and the sidebar inserts them dynamically.
+- Load, paginate, search, read and delete messages in a custom folder via `/api/messages?folder=<key>`. EWS uses `t:FolderId`; IMAP encodes the mailbox path in its message ids. Unknown folder keys return `FOLDER_NOT_FOUND` instead of falling back to Inbox.
+- List-cache entries remember their folder, so inbox count changes no longer evict caches for other folders.
+
 ## 0.2.8
 
 - Use the active DSH theme tokens for the mailbox background, surfaces, borders, text and link colors. A same-origin bridge mirrors the Host tokens into the iframe and follows live theme/token changes; standalone pages keep their own fallbacks.

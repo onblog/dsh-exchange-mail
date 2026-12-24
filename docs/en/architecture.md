@@ -40,11 +40,13 @@ Saving edits by id (or by email+provider for IMAP); a missing password keeps the
 ## EWS path
 
 NTLM authenticates a TCP/TLS connection, so the EWS client pins one keep-alive socket (`maxSockets: 1`), forces HTTP/1.1, performs Type 1 → Type 2 → Type 3 on the same socket, then sends the SOAP body. Each logical call creates and destroys its agent. EWS message ids are wrapped in `ews:<base64url({a: accountId, i: rawId})>` and validated against the active account before use.
+Inbox children are discovered with `FindFolder` (`Traversal="Shallow"`, `DistinguishedFolderId Id="inbox"`). Their keys are `ewsfolder:<base64url(FolderId)>`; `listMessages` sends `t:FolderId` for those keys and a `t:DistinguishedFolderId` for the four built-in folders. Unknown folder keys return `FOLDER_NOT_FOUND` instead of silently falling back to Inbox.
 
 ## IMAP/SMTP path
 
 - `imapflow` connects with implicit TLS on 993 and STARTTLS otherwise; `nodemailer` uses implicit TLS on 465 and STARTTLS otherwise.
 - Folders prefer special-use flags, then common names (Sent/已发送, Drafts/草稿, Trash/已删除, …).
+- The `folders` endpoint lists selectable, non-special direct children of INBOX from the cached LIST result. Custom keys are `imapfolder:<base64url(path)>`; they round-trip through message ids and use the normal list/search/read/delete paths. `refresh=1` re-lists folders.
 - Search and unread/attachment filters run on the server. Attachment filtering reads BODYSTRUCTURE.
 - Message ids encode `{accountId, folder, uid, uidValidity}`; operations reject a different account or a changed UIDVALIDITY.
 - Full messages are limited to 50 MB; `mailparser` parses MIME. Attachments are cached in memory for ten minutes (32 MB cap, keyed by account).
@@ -56,6 +58,7 @@ NTLM authenticates a TCP/TLS connection, so the EWS client pins one keep-alive s
 ## HTTP surface
 
 The Host WebServer requires its authenticated session for every `/dsh-exchange-mail/api/*` route; the panel HTML and static assets are anonymous. The API sends no CORS headers, uses `cache-control: no-store` and `x-content-type-options: nosniff`, and serves HTML with a restrictive CSP. Account selection is `POST /api/accounts/select`; all later mail routes resolve the active account.
+`GET /api/folders?refresh=1` returns `{folders: [{key, name, path?…}]}` for custom Inbox children. `/api/messages?folder=<key>` passes the key to the provider; list-cache entries remember their folder, so inbox count changes only invalidate the inbox list.
 
 The sidebar unread badge polls `/api/unread`, which caches per account for 45 seconds and shares in-flight reads; read/delete and account save/reset invalidate it. The panel also posts immediate counts to the Host after read/delete. Fresh status responses update a per-account mailbox count, and list-cache entries carry the count they were fetched with; a changed total or a rise in unread bypasses the stale entry. When the badge grows the Host notifies the persistent iframe, and on reactivation the panel checks status and refreshes the list only if counts changed.
 

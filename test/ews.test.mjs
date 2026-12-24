@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ExchangeClient, MailError } from '../lib/ews.js';
+import { ExchangeClient, MailError, encodeFolderKey, decodeFolderKey } from '../lib/ews.js';
 import { parseXml } from '../lib/xml.js';
 
 function clientWith(responses) {
@@ -40,6 +40,21 @@ const FIND_ITEM_OK = `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap
     </t:Message>
   </t:Items></m:RootFolder>
 </m:FindItemResponseMessage></m:ResponseMessages></m:FindItemResponse>
+</soap:Body></soap:Envelope>`;
+
+const FIND_FOLDER_OK = `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>
+<m:FindFolderResponse xmlns:m="m"><m:ResponseMessages><m:FindFolderResponseMessage ResponseClass="Success">
+  <m:RootFolder TotalItemsInView="2"><t:Folders xmlns:t="t">
+    <t:Folder>
+      <t:FolderId Id="FOLDER-A" ChangeKey="CK-A"/>
+      <t:DisplayName>客户跟进</t:DisplayName><t:TotalCount>12</t:TotalCount><t:UnreadCount>3</t:UnreadCount>
+    </t:Folder>
+    <t:Folder>
+      <t:FolderId Id="FOLDER-B"/>
+      <t:DisplayName>回款</t:DisplayName><t:TotalCount>4</t:TotalCount><t:UnreadCount>0</t:UnreadCount>
+    </t:Folder>
+  </t:Folders></m:RootFolder>
+</m:FindFolderResponseMessage></m:ResponseMessages></m:FindFolderResponse>
 </soap:Body></soap:Envelope>`;
 
 test('FindItem：解析摘要、总数与发件人', async () => {
@@ -129,6 +144,32 @@ test('GetFolder：返回未读与总数，用于角标', async () => {
   });
   const folder = await client.verify();
   assert.deepEqual(folder, { displayName: '收件箱', unreadCount: 2, totalCount: 128 });
+});
+
+test('FindFolder：读取收件箱子文件夹，返回可回调的稳定 key 与计数', async () => {
+  const client = clientWith({ FindFolder: FIND_FOLDER_OK });
+  const folders = await client.listFolders();
+  assert.equal(folders.length, 2);
+  assert.equal(folders[0].name, '客户跟进');
+  assert.equal(folders[0].totalCount, 12);
+  assert.equal(folders[0].unreadCount, 3);
+  assert.equal(decodeFolderKey(folders[0].key), 'FOLDER-A');
+  assert.equal(decodeFolderKey(encodeFolderKey('A&B')), 'A&B');
+  assert.match(client.calls[0].bodyXml, /FindFolder Traversal="Shallow"/);
+  assert.match(client.calls[0].bodyXml, /<m:ParentFolderIds><t:DistinguishedFolderId Id="inbox"\/><\/m:ParentFolderIds>/);
+  assert.match(client.calls[0].bodyXml, /FieldURI="folder:DisplayName"/);
+  assert.match(client.calls[0].bodyXml, /FieldURI="folder:UnreadCount"/);
+});
+
+test('FindItem：自定义文件夹使用转义后的 FolderId，未知 folder 不回退到收件箱', async () => {
+  const client = clientWith({ FindItem: FIND_ITEM_OK });
+  await client.listMessages({ folder: encodeFolderKey('FOLDER-"A&1') });
+  assert.match(client.calls[0].bodyXml, /<m:ParentFolderIds><t:FolderId Id="FOLDER-&quot;A&amp;1"\/><\/m:ParentFolderIds>/);
+  await assert.rejects(
+    () => client.listMessages({ folder: 'outbox' }),
+    (error) => error instanceof MailError && error.code === 'FOLDER_NOT_FOUND',
+  );
+  assert.equal(client.calls.length, 1);
 });
 
 test('CreateItem：收件人、主题、正文都按 SOAP 转义', async () => {

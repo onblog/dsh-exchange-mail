@@ -40,11 +40,13 @@ Exchange 账号走 EWS + NTLMv2；其他服务商走 IMAP/SMTP。三个入口共
 ## EWS 路径
 
 NTLM 认证的是 TCP/TLS 连接，因此 EWS 客户端固定单 socket keep-alive（`maxSockets: 1`）、强制 HTTP/1.1，在同一 socket 上完成 Type 1 → Type 2 → Type 3 后再发送 SOAP 正文。每次逻辑调用创建并销毁 agent。EWS 邮件 ID 会包装为 `ews:<base64url({a: accountId, i: rawId})>`，使用前校验账号。
+收件箱子文件夹用 `FindFolder`（`Traversal="Shallow"`、`DistinguishedFolderId Id="inbox"`）读取，key 为 `ewsfolder:<base64url(FolderId)>`。`listMessages` 对自定义 key 发送 `t:FolderId`，四个内置文件夹仍用 `t:DistinguishedFolderId`；未知 key 返回 `FOLDER_NOT_FOUND`，不再静默回退到收件箱。
 
 ## IMAP/SMTP 路径
 
 - `imapflow` 在 993 用隐式 TLS，其他端口强制 STARTTLS；`nodemailer` 在 465 用隐式 TLS，其他端口强制 STARTTLS。
 - 文件夹优先 special-use 标记，再按常见名称（Sent/已发送、Drafts/草稿、Trash/已删除……）回退。
+- `folders` 接口从已缓存的 LIST 结果中列出 INBOX 下可选且非 special-use 的直接子文件夹；key 为 `imapfolder:<base64url(path)>`，能在邮件 ID 中往返，并复用普通列表/搜索/阅读/删除路径。`refresh=1` 会重新拉取文件夹列表。
 - 搜索与未读/附件筛选在服务端完成；附件筛选读取 BODYSTRUCTURE。
 - 邮件 ID 编码 `{accountId, folder, uid, uidValidity}`；账号不匹配或 UIDVALIDITY 变化时拒绝操作。
 - 完整邮件上限 50 MB，由 `mailparser` 解析 MIME；附件在内存缓存十分钟（总量 32 MB，按账号隔离）。
@@ -56,6 +58,7 @@ NTLM 认证的是 TCP/TLS 连接，因此 EWS 客户端固定单 socket keep-ali
 ## HTTP 边界
 
 宿主 WebServer 对所有 `/dsh-exchange-mail/api/*` 路由要求登录态；面板 HTML 与静态资源匿名。接口不发 CORS 头，统一 `cache-control: no-store` 与 `x-content-type-options: nosniff`，HTML 带严格 CSP。账号切换使用 `POST /api/accounts/select`；之后的邮件接口都解析当前账号。
+`GET /api/folders?refresh=1` 返回 `{folders: [{key, name, path?…}]}`，用于收件箱下的自定义子文件夹。`/api/messages?folder=<key>` 会把 key 原样交给对应的 provider；列表缓存条目会记录所属文件夹，因此收件箱计数变化只让收件箱列表失效。
 
 侧栏未读角标轮询 `/api/unread`，按账号缓存 45 秒并复用 in-flight 请求；读信、删除、保存/清除账号会使缓存失效。面板读信/删除后还会把当前未读数直接回推给宿主。新的 status 响应会记录每个账号的邮箱计数，列表缓存也记录抓取时的计数；总数变化或未读数增加会让旧列表失效。角标增加时宿主会通知常驻 iframe，切回邮件面板时再检查一次 status，只有计数真的变化才刷新列表。
 

@@ -17,7 +17,7 @@ A legacy single-Exchange config is migrated into the account list automatically 
 
 ## Interface
 
-- **Folders**: Inbox, Sent, Drafts, Deleted Items. IMAP prefers special-use flags and falls back to common folder names; EWS uses Exchange distinguished folders.
+- **Folders**: Inbox, Sent, Drafts, Deleted Items, plus selectable custom child folders under Inbox shown directly below Inbox at the same level. A custom folder loads and searches its own messages. IMAP prefers special-use flags and falls back to common folder names; EWS uses Exchange distinguished folders and reads Inbox children with `FindFolder`.
 - **List**: unread marker, sender, subject, preview, attachment marker and time. All / Unread / Attachments and search run on the server.
 - **Reader**: sender, subject and time; sanitized body, inline `cid:` images through the attachment route, automatic remote images, and a placeholder for broken images.
 - **Attachments**: name, size and type; click to download with live progress and retry.

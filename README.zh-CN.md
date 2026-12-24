@@ -8,7 +8,7 @@
 
 🇨🇳 中文 · 🇺🇸 <a href="README.md">English</a>
 
-`dsh-exchange-mail` 0.2.8 · DSH `^0.3.0-rc.4` · macOS / Linux / Windows · AGPL-3.0-only
+`dsh-exchange-mail` 0.2.9 · DSH `^0.3.0-rc.4` · macOS / Linux / Windows · AGPL-3.0-only
 
 <img src="https://raw.githubusercontent.com/onblog/dsh-exchange-mail/main/docs/images/mailbox-zh.png" alt="邮箱面板：账号切换、文件夹、邮件列表与阅读区" width="960">
 
@@ -25,7 +25,7 @@
 - **Exchange/EWS + IMAP/SMTP**：Exchange 使用仓库内的 EWS + NTLMv2（无 Python、无原生模块）；其他服务商统一走一条 IMAP/SMTP 核心路径。
 - **服务商预设**：Gmail、QQ / Foxmail、163、126、Yeah、Outlook、iCloud、Yahoo、Exchange（EWS）以及自定义 IMAP/SMTP。预设只提供服务器主机名和端口。
 - **多账号下拉**：收件箱、搜索、阅读、附件、未读角标和发信都只使用当前账号，不聚合。
-- **文件夹**：收件箱、已发送、草稿、已删除。IMAP 优先使用 special-use 标记，找不到时按常见名称回退；EWS 使用 Exchange 的保留文件夹。
+- **文件夹**：收件箱、已发送、草稿、已删除，以及收件箱下可选的自定义子文件夹——它们同级别显示在收件箱下方，点开后加载并搜索该文件夹自己的邮件。IMAP 优先使用 special-use 标记，找不到时按常见名称回退；EWS 使用 Exchange 的保留文件夹，并用 `FindFolder` 读取收件箱子文件夹。
 - **服务端搜索与筛选**：主题 / 发件人搜索、未读与带附件筛选都在服务端完成；IMAP 的带附件筛选读取 BODYSTRUCTURE。
 - **阅读区**：先移除脚本、样式、SVG/MathML、表单、媒体、事件属性与 `javascript:` 链接，再由面板统一排版，明暗主题都可读。`cid:` 内嵌图片走附件接口，外链图片自动加载，失效图片降级为一行说明。
 - **附件**：点击下载，带实时百分比与「已保存」状态，失败可重试。
@@ -187,7 +187,8 @@ node scripts/mail.mjs delete --account you@example.com --id <邮件ID> [--hard]
 | `POST /dsh-exchange-mail/api/accounts/select` | 切换当前账号 |
 | `GET /dsh-exchange-mail/api/status` | 当前账号连接状态与收件箱计数 |
 | `GET /dsh-exchange-mail/api/unread?refresh=1` | 当前账号的侧栏未读数；缓存 45 秒 |
-| `GET /dsh-exchange-mail/api/messages?folder=&offset=&limit=&q=&filter=` | 列出邮件 |
+| `GET /dsh-exchange-mail/api/folders?refresh=1` | 收件箱下自定义子文件夹及其邮件加载 key |
+| `GET /dsh-exchange-mail/api/messages?folder=&offset=&limit=&q=&filter=` | 列出邮件（内置文件夹名或自定义文件夹 key） |
 | `GET /dsh-exchange-mail/api/message?id=` | 读一封邮件 |
 | `POST /dsh-exchange-mail/api/read` | `{ id, read }` |
 | `POST /dsh-exchange-mail/api/delete` | `{ id, hard }` |
@@ -274,8 +275,8 @@ CI 在 Ubuntu、macOS、Windows 上跑 Node 22 与 24，并检查打包文件清
 - 跨账号聚合与合并未读数。
 - 日历、共享邮箱与代理邮箱。
 - OAuth2 / Modern Auth。
-- IMAP 文件夹管理与自定义文件夹映射；IMAP/SMTP 登录名始终是邮箱地址。
-- 正文全文搜索与任意 Exchange 文件夹搜索。
+- IMAP 文件夹的新建、重命名、移动与删除；IMAP/SMTP 登录名始终是邮箱地址。
+- 正文全文搜索。
 - EWS/IMAP/SMTP 代理设置。
 
 ## 第三方组件
